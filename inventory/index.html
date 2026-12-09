@@ -149,6 +149,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .calc button.op{background:var(--surface);color:var(--steel);font-weight:700}
 .calc button.wide{grid-column:span 2;font-size:16px}
 .calc button.eqk{background:var(--steel);color:#fff;border-color:var(--steel)}
+.prepn{font-size:12px;color:var(--good);font-weight:700;margin-left:36px}
 .picknote{font-size:13px;color:var(--steel);margin-top:2px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
 .btn{border:none;border-radius:10px;padding:10px 16px;background:var(--steel);color:#fff;font-weight:500}
@@ -308,6 +309,8 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <div class="sys" id="pickStock"></div>
     <label class="f" for="pickQty">已經備好幾支／個</label>
     <input id="pickQty" type="number" inputmode="numeric" step="any" min="0" required placeholder="數量">
+    <label class="f">從哪個倉備的</label>
+    <div class="chips" id="pickWhs" style="margin-top:0"></div>
     <label class="f" for="pickCust">給哪個客戶（選填）</label>
     <input id="pickCust" type="text" list="custList" autocomplete="off" placeholder="客戶名稱">
     <datalist id="custList"></datalist>
@@ -512,7 +515,7 @@ function cardHtml(g, sel, tokens) {
     <div class="code mono">${highlight(g.code, tokens)}</div>
     <div class="stock">${rows.map(s => `
       <div class="srow">
-        <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}</div>
+        <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}${(n => n ? `<div class="prepn">已備 ${fmt(n)}</div>` : '')(preparedTotal(g.code, s.wh))}</div>
         <div class="qty ${s.qty < 0 ? 'neg' : s.qty === 0 ? 'zero' : ''}">${fmt(s.qty)}<small>支/個</small></div>
         ${REPORT_API ? `<button class="rep pin ${pinOf(g.code, s.wh) ? 'on' : ''}" data-pin="${esc(g.code)}" data-wh="${esc(s.wh)}" aria-label="${pinOf(g.code, s.wh) ? '取消待點' : '加到待點'}">📌</button><button class="rep" data-rep="${esc(g.code)}" data-wh="${esc(s.wh)}">抽點</button>` : ''}
       </div>${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : ''}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
@@ -738,6 +741,14 @@ let pickTarget = null, pickSending = false;
 function openPick(code) {
   const g = index.groups.find(x => x.code === code); if (!g) return;
   pickTarget = { code, name: g.name };
+  // 只列出這個品項有庫存的倉；預設上次選的倉
+  const whs = g.stock.map(s => s.wh).sort(whCmp), last = store.get('inv-pick-wh', '');
+  pickTarget.wh = whs.includes(last) ? last : whs.find(w => MAIN_WH.includes(w)) || whs[0] || '';   // 沒選過：先選 02／06
+  const drawWh = () => {
+    $('pickWhs').innerHTML = whs.map(w => `<button type="button" class="chip" data-pw="${esc(w)}" aria-pressed="${w === pickTarget.wh}">${esc(w)} ${esc(whLabel(w))}</button>`).join('');
+    $('pickWhs').querySelectorAll('[data-pw]').forEach(b => b.onclick = () => { pickTarget.wh = b.dataset.pw; drawWh(); });
+  };
+  drawWh();
   $('pickName').textContent = g.name;
   $('pickCode').textContent = code;
   $('pickStock').textContent = '庫存：' + stockText(code);
@@ -762,8 +773,12 @@ $('pickForm').onsubmit = async e => {
   const customer = $('pickCust').value.trim();
   const btn = $('pickForm').querySelector('[type=submit]'); btn.disabled = true; btn.textContent = '加入中…';
   try {
-    applyShared(await repApi({ action: 'pickAdd', pick: { ...pickTarget, qty, customer } }));
+    const before = new Set(picks.map(p => p.id)), wh = pickTarget.wh;
+    applyShared(await repApi({ action: 'pickAdd', pick: { code: pickTarget.code, name: pickTarget.name, qty, customer } }));
     if (!picksOk) throw Object.assign(new Error('Google 那邊的程式還沒更新，備料清單暫時不能用'), { code: 'old' });
+    // 記下這筆是從哪個倉備的
+    const np = picks.filter(p => !before.has(p.id) && p.code === pickTarget.code && (p.customer || '') === customer).pop();
+    if (np && wh) { store.set('inv-pick-wh', wh); await tPut('備貨', { pick: np.id, 編號: np.code, 倉別: wh }).catch(() => {}); }
     if (customer) {
       store.set('inv-customers', [customer, ...store.get('inv-customers', []).filter(c => c !== customer)].slice(0, 20));
       store.set('inv-customers-hidden', store.get('inv-customers-hidden', []).filter(c => c !== customer));
@@ -811,6 +826,7 @@ function renderPick() {
           <div class="body">
             <div class="name">${esc(p.name)}</div>
             <div class="code mono">${esc(p.code)}</div>
+            <div style="margin-top:4px">${pickWh(p) ? `<span class="whtag" style="margin-left:0">${esc(pickWh(p))} ${esc(whLabel(pickWh(p)))}</span>` : '<span class="whtag" style="margin-left:0;background:var(--muted)">未選倉</span>'}<button class="pedit" data-pwh="${esc(p.id)}" aria-label="改倉別">✏️</button></div>
             <div class="qtyline">已備 <b>${fmt(preparedOf(p))}</b> 支/個<button class="pedit" data-qty="${esc(p.id)}" aria-label="改已備數量">✏️</button>${p.done ? '　<span style="color:var(--good);font-size:14px">已出貨</span>' : ''}</div>
             <div class="meta" style="margin:2px 0 0">${when(p.at)} 加入・庫存：${esc(stockText(p.code))}</div>
           </div>
@@ -842,6 +858,18 @@ function renderPick() {
       store.set('inv-customers', [to, ...store.get('inv-customers', []).filter(c => c !== to && c !== from)].slice(0, 20));
       store.set('inv-customers-hidden', [...new Set([...store.get('inv-customers-hidden', []).filter(c => c !== to), ...(from ? [from] : [])])]);
     });
+    v.querySelectorAll('[data-pwh]').forEach(b => b.onclick = async () => {
+      const p = picks.find(x => x.id === b.dataset.pwh); if (!p) return;
+      const g = index.groups.find(x => x.code === p.code);
+      const whs = g ? g.stock.map(s => s.wh).sort(whCmp) : whList();
+      const ans = (prompt(`${p.name}\n從哪個倉備的？請輸入：${whs.map(w => `${w}（${whLabel(w)}）`).join('、')}`, pickWh(p) || whs[0] || '') || '').trim();
+      if (!ans) return;
+      const w = ans.match(/\d+/) ? ans.match(/\d+/)[0].padStart(2, '0') : '';
+      if (!whList().includes(w)) { toast('沒有這個倉別'); return; }
+      const r = prepRows.find(x => String(x.pick) === String(p.id));
+      try { await tPut('備貨', { ...(r ? { id: r.id } : {}), pick: p.id, 編號: p.code, 倉別: w }); toast(`已改成 ${w} ${whLabel(w)}`); renderPick(); }
+      catch (e) { toast(e.code ? e.message : '沒有網路，沒有存到，請等一下再試'); }
+    });
     v.querySelectorAll('[data-qty]').forEach(b => b.onclick = () => {
       const p = picks.find(x => x.id === b.dataset.qty); if (!p) return;
       const n = parseFloat(prompt(`${p.name}\n已經備好幾支／個？`, preparedOf(p)));
@@ -857,7 +885,7 @@ function renderPick() {
     });
     $('copyPick').onclick = async () => {
       const text = '備料清單\n' + [...groups].map(([cust, list]) => `【${cust || '未填客戶'}】\n` +
-        list.map((p, i) => `${i + 1}. ${p.name}\n   ${p.code}　已備 ${fmt(preparedOf(p))}${p.done ? '（已出貨）' : ''}`).join('\n')).join('\n\n');
+        list.map((p, i) => `${i + 1}. ${p.name}\n   ${p.code}　${pickWh(p) ? `${pickWh(p)}${whLabel(pickWh(p))}　` : ''}已備 ${fmt(preparedOf(p))}${p.done ? '（已出貨）' : ''}`).join('\n')).join('\n\n');
       try { await navigator.clipboard.writeText(text); toast('已複製，可以貼到 LINE'); }
       catch (e) { prompt('請長按複製：', text); }
     };
@@ -956,10 +984,16 @@ async function tPut(table, row) { setTable(table, await tApi('tPut', table, { ro
 // 某一筆備料已經備了幾支：就是加入時填的數量（舊資料若另外記過「已備」，以那個為準）
 function preparedOf(p) {
   const r = prepRows.find(x => String(x.pick) === String(p.id));
-  return r ? Number(r['已備']) || 0 : p.qty;
+  return r && r['已備'] !== '' && r['已備'] != null ? Number(r['已備']) || 0 : p.qty;
 }
-// 盤點時「已備貨」自動帶入：備料清單裡這個編號已經備好、還沒出貨的合計
-const preparedTotal = code => picks.filter(p => p.code === code && !p.done).reduce((a, p) => a + preparedOf(p), 0);
+// 這筆備料是從哪個倉備的（存在「表_備貨」；以前加的沒有，回傳空字串＝未選倉）
+function pickWh(p) {
+  const r = prepRows.find(x => String(x.pick) === String(p.id));
+  return r && r['倉別'] ? String(r['倉別']).padStart(2, '0') : '';
+}
+// 這個編號、這個倉，已經備好、還沒出貨的合計（盤點自動帶入、查詢卡片顯示用）
+const preparedTotal = (code, wh) => picks.filter(p => p.code === code && !p.done && pickWh(p) === wh).reduce((a, p) => a + preparedOf(p), 0);
+const preparedNoWh = code => picks.filter(p => p.code === code && !p.done && !pickWh(p)).reduce((a, p) => a + preparedOf(p), 0);
 // 這個倉這次盤點（最後一次結束之後）的「地上／已備貨」
 function lastFinish(wh) {
   return finishRows.filter(r => String(r['倉別']).padStart(2, '0') === wh).reduce((a, r) => (String(r['時間']) > a ? String(r['時間']) : a), '');
@@ -1168,10 +1202,10 @@ function openCount(code) {
   $('cdName').textContent = x.g.name;
   $('cdCode').textContent = `${x.g.code}　${countWh} ${whLabel(countWh)}`;
   $('cdSys').innerHTML = `系統數量：<b>${fmt(x.st.qty)}</b>　<span style="color:var(--muted);font-size:13px">（${esc(whDate(countWh))} 報表）</span>`;
-  const d = detailOf(countWh, x.g.code), auto = preparedTotal(x.g.code);
+  const d = detailOf(countWh, x.g.code), auto = preparedTotal(x.g.code, countWh), noWh = preparedNoWh(x.g.code);
   if (d) { $('cdQty').value = d['地上']; $('cdPrep').value = d['已備貨'] || ''; }
   else { $('cdPrep').value = auto || ''; $('cdQty').value = x.c ? Math.max(0, x.c.actual - (auto || 0)) : ''; }   // 舊的盤點只有合計：扣掉已備貨當作地上
-  $('cdPrepHint').textContent = auto ? `備料清單裡這項已備好 ${fmt(auto)}（還沒出貨），已自動帶入（可以改）` : '';
+  $('cdPrepHint').textContent = (auto ? `備料清單裡 ${countWh} 備好 ${fmt(auto)}（還沒出貨），已自動帶入（可以改）。` : '') + (noWh ? `另有 ${fmt(noWh)} 支沒選倉，沒有算進來。` : '');
   $('cdClear').hidden = !x.c;
   cdLive();
   if (!$('countDlg').open) $('countDlg').showModal();
