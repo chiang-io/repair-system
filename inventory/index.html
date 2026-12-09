@@ -72,6 +72,7 @@ header .date b{display:block;font-size:14px;opacity:1}
 .allnote{align-self:center;color:var(--muted);font-size:13px;padding:0 4px}
 .tabs{display:flex;gap:6px;margin-top:10px}
 .tab{flex:1;border:none;border-radius:10px;padding:9px 4px;background:var(--sunk);font-weight:500;font-size:15px;white-space:nowrap;min-width:0}
+.tab span:not(:empty){display:inline-block;min-width:18px;padding:0 5px;margin-left:2px;border-radius:9px;background:var(--bad);color:#fff;font-size:12px;line-height:18px;vertical-align:2px}
 .tab[aria-selected="true"]{background:var(--accent);color:var(--accent-ink);font-weight:700}
 
 /* banners */
@@ -111,6 +112,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .pick .qtyline b{font-size:20px}
 .cgroup{margin:14px 0 4px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .cgroup h3{margin:0;font-size:17px;flex:1;min-width:0;word-break:break-all}
+.cfold{border:none;background:none;color:var(--ink);font:inherit;font-weight:700;padding:4px 2px;text-align:left;cursor:pointer}
 .cgroup .small{padding:5px 10px;font-size:13px}
 .pedit{border:none;background:none;padding:2px 6px;font-size:15px;cursor:pointer}
 #mainView.counting .sticky .search,#mainView.counting #whToggle,#mainView.counting #whPanel{display:none!important}
@@ -380,7 +382,9 @@ const store = {
 let data = store.get('inv-data', null);     // {date, dateSource, file, uploadedAt, wh:{code:name}, rows:[[wh,code,name,qty,wt]]}
 let pass = store.get('inv-pass', null);     // 公司密碼（只存在這支手機）
 let picks = store.get('inv-picks-shared', []); // 共用備料（未清掉的），先用上次抓到的顯示：[{id, at, customer, code, name, qty, done}]
-let picksOk = true;                           // Google 那邊的程式有沒有支援備料（舊版沒有）
+let picksOk = true;
+let pickOpen = new Set(store.get('inv-pick-open', []));   // 展開的客戶（每支手機各自記住）
+let pickLast = store.get('inv-pick-last', null);           // 最近加入的客戶：排最上面、自動展開                           // Google 那邊的程式有沒有支援備料（舊版沒有）
 let reports = store.get('inv-reports-shared', []); // 共用回報（未處理的），先用上次抓到的顯示：[{id, code, name, wh, sys, actual, reason, note, at, dataDate}]
 const repState = { loading: false, error: '', at: 0 };
 let tab = 'search';
@@ -696,7 +700,7 @@ $('camForm').onsubmit = async e => {
 function savePicks() {
   store.set('inv-picks-shared', picks);
   const n = picks.filter(p => !p.done).length;
-  $('pickCount').textContent = n ? `(${n})` : '';
+  $('pickCount').textContent = n ? n : '';
 }
 function setPicks(list) {
   picks = list; savePicks();
@@ -765,7 +769,9 @@ $('pickForm').onsubmit = async e => {
       store.set('inv-customers-hidden', store.get('inv-customers-hidden', []).filter(c => c !== customer));
     }
     $('pickDlg').close();
-    if (tab === 'pick') { $('pickQ').value = ''; renderPickHits(); }
+    pickLast = customer; store.set('inv-pick-last', customer);
+    pickOpen.add(customer); store.set('inv-pick-open', [...pickOpen]);
+    if (tab === 'pick') { $('pickQ').value = ''; renderPickHits(); renderPick(); }
     toast(`已加入${customer ? ` ${customer}` : ''}的備料：已備 ${fmt(qty)}`);
   } catch (err) {
     $('pickLive').innerHTML = `<span style="color:var(--bad)">${esc(err.code ? err.message : '沒有加入：連不上網路，請有訊號時再按一次。')}</span>`;
@@ -793,11 +799,13 @@ function renderPick() {
   } else {
     const groups = new Map();
     picks.forEach(p => { const k = p.customer || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); });
-    v.innerHTML = head + [...groups].map(([cust, list]) => {
-      const done = list.filter(p => p.done).length;
-      return `<div class="cgroup"><h3>${esc(cust || '未填客戶')}<button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
-        ${done ? `<button class="btn ghost small" data-clear="${esc(cust)}">清掉已出貨的</button>` : ''}</div>` +
-        list.map(p => `
+    // 最近加入的那一家排最上面
+    const ordered = [...groups].sort((a, b) => (b[0] === pickLast) - (a[0] === pickLast));
+    v.innerHTML = head + ordered.map(([cust, list]) => {
+      const done = list.filter(p => p.done).length, open = pickOpen.has(cust);
+      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
+        ${done && open ? `<button class="btn ghost small" data-clear="${esc(cust)}">清掉已出貨的</button>` : ''}</div>` +
+        (!open ? '' : list.map(p => `
         <article class="card pick ${p.done ? 'done' : ''}">
           <input type="checkbox" data-done="${esc(p.id)}" ${p.done ? 'checked' : ''} aria-label="已出貨">
           <div class="body">
@@ -807,9 +815,13 @@ function renderPick() {
             <div class="meta" style="margin:2px 0 0">${when(p.at)} 加入・庫存：${esc(stockText(p.code))}</div>
           </div>
           <button class="del" data-del="${esc(p.id)}" aria-label="刪除這筆">×</button>
-        </article>`).join('');
+        </article>`).join(''));
     }).join('') + `
     <div class="actions"><button class="btn primary" id="copyPick">複製全部（貼到 LINE）</button></div>`;
+    v.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => {
+      const c = b.dataset.fold; pickOpen.has(c) ? pickOpen.delete(c) : pickOpen.add(c);
+      store.set('inv-pick-open', [...pickOpen]); renderPick();
+    });
     v.querySelectorAll('[data-done]').forEach(c => c.onchange = () => {
       const p = picks.find(x => x.id === c.dataset.done); if (p) { p.done = c.checked; savePicks(); renderPick(); }
       pickAction({ action: 'pickSet', id: c.dataset.done, status: c.checked ? '已備' : '未備' });
@@ -824,6 +836,8 @@ function renderPick() {
       const from = b.dataset.rename;
       const to = (prompt(`把「${from || '未填客戶'}」改成什麼名字？\n（這個客戶底下的品項會一起改）`, from) || '').trim();
       if (!to || to === from) return;
+      if (pickOpen.has(from)) { pickOpen.delete(from); pickOpen.add(to); store.set('inv-pick-open', [...pickOpen]); }
+      if (pickLast === from) { pickLast = to; store.set('inv-pick-last', to); }
       pickAction({ action: 'pickRename', from, to }, `已改成「${to}」`, 4);
       store.set('inv-customers', [to, ...store.get('inv-customers', []).filter(c => c !== to && c !== from)].slice(0, 20));
       store.set('inv-customers-hidden', [...new Set([...store.get('inv-customers-hidden', []).filter(c => c !== to), ...(from ? [from] : [])])]);
@@ -870,7 +884,7 @@ $('pickQ').oninput = () => { clearTimeout(pickQTimer); pickQTimer = setTimeout(r
 /* ---------- 數量回報（大家共用，存在 Google 試算表） ---------- */
 function saveReports() {
   store.set('inv-reports-shared', reports);
-  $('repCount').textContent = reports.length ? `(${reports.length})` : '';
+  $('repCount').textContent = reports.length ? reports.length : '';
   $('tabRep').hidden = !REPORT_API; $('tabCount').hidden = !REPORT_API;
 }
 async function repApi(body) {
