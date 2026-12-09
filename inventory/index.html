@@ -738,7 +738,7 @@ function renderCustChips() {
     renderCustChips(); markCust(); toast(`已刪掉「${c}」`);
   });
 }
-let pickTarget = null, pickSending = false;
+let pickTarget = null;
 function openPick(code) {
   const g = index.groups.find(x => x.code === code); if (!g) return;
   pickTarget = { code, name: g.name };
@@ -765,33 +765,41 @@ function markCust() {
 }
 $('pickCust').oninput = markCust;
 $('pickCancel').onclick = () => $('pickDlg').close();
-$('pickForm').onsubmit = async e => {
+// 先在畫面上加好、馬上關掉視窗（不用等 Google 4～5 秒），在背景存；沒存成功就拿掉並提示
+$('pickForm').onsubmit = e => {
   e.preventDefault();
   const qty = parseFloat($('pickQty').value);
   if (isNaN(qty) || qty <= 0 || !pickTarget) { $('pickQty').focus(); return; }
-  if (pickSending) return;
-  pickSending = true;
-  const customer = $('pickCust').value.trim();
-  const btn = $('pickForm').querySelector('[type=submit]'); btn.disabled = true; btn.textContent = '加入中…';
-  try {
-    const before = new Set(picks.map(p => p.id)), wh = pickTarget.wh;
-    applyShared(await repApi({ action: 'pickAdd', pick: { code: pickTarget.code, name: pickTarget.name, qty, customer } }));
-    if (!picksOk) throw Object.assign(new Error('Google 那邊的程式還沒更新，備料清單暫時不能用'), { code: 'old' });
-    // 記下這筆是從哪個倉備的
-    const np = picks.filter(p => !before.has(p.id) && p.code === pickTarget.code && (p.customer || '') === customer).pop();
-    if (np && wh) { store.set('inv-pick-wh', wh); await tPut('備貨', { pick: np.id, 編號: np.code, 倉別: wh }).catch(() => {}); }
-    if (customer) {
-      store.set('inv-customers', [customer, ...store.get('inv-customers', []).filter(c => c !== customer)].slice(0, 20));
-      store.set('inv-customers-hidden', store.get('inv-customers-hidden', []).filter(c => c !== customer));
-    }
-    $('pickDlg').close();
-    pickLast = customer; store.set('inv-pick-last', customer);
-    pickOpen.add(customer); store.set('inv-pick-open', [...pickOpen]);
-    if (tab === 'pick') { $('pickQ').value = ''; renderPickHits(); renderPick(); }
-    toast(`已加入${customer ? ` ${customer}` : ''}的備料：已備 ${fmt(qty)}`);
-  } catch (err) {
-    $('pickLive').innerHTML = `<span style="color:var(--bad)">${esc(err.code ? err.message : '沒有加入：連不上網路，請有訊號時再按一次。')}</span>`;
-  } finally { pickSending = false; btn.disabled = false; btn.textContent = '加入'; }
+  const customer = $('pickCust').value.trim(), t = { ...pickTarget }, wh = t.wh;
+  const tmpId = 'tmp-' + Date.now().toString(36);
+  picks = picks.concat([{ id: tmpId, at: new Date().toISOString(), customer, code: t.code, name: t.name, qty, done: false }]);
+  if (wh) { prepRows = prepRows.concat([{ id: 'tmp', pick: tmpId, 編號: t.code, 倉別: wh }]); store.set('inv-pick-wh', wh); }
+  if (customer) {
+    store.set('inv-customers', [customer, ...store.get('inv-customers', []).filter(c => c !== customer)].slice(0, 20));
+    store.set('inv-customers-hidden', store.get('inv-customers-hidden', []).filter(c => c !== customer));
+  }
+  pickLast = customer; store.set('inv-pick-last', customer);
+  pickOpen.add(customer); store.set('inv-pick-open', [...pickOpen]);
+  $('pickDlg').close();
+  if (tab === 'pick') { $('pickQ').value = ''; renderPickHits(); }
+  savePicks(); if (tab === 'pick') renderPick(); else if (tab === 'search') renderSearch();
+  toast(`已加入${customer ? ` ${customer}` : ''}的備料：已備 ${fmt(qty)}`);
+  (async () => {
+    const before = new Set(picks.map(p => p.id));
+    const j = await repApi({ action: 'pickAdd', pick: { code: t.code, name: t.name, qty, customer } });
+    if (!Array.isArray(j.picks)) throw Object.assign(new Error('Google 那邊的程式還沒更新，備料清單暫時不能用'), { code: 'old' });
+    // 找出剛存好的那筆，倉別先在畫面上接上，再存到 Google
+    const np = j.picks.filter(p => !before.has(p.id) && p.code === t.code && (p.customer || '') === customer).pop();
+    prepRows = prepRows.filter(r => r.pick !== tmpId);
+    if (np && wh) prepRows = prepRows.concat([{ id: 'tmp', pick: np.id, 編號: t.code, 倉別: wh }]);
+    applyShared(j);
+    if (np && wh) await tPut('備貨', { pick: np.id, 編號: np.code, 倉別: wh });
+    if (tab === 'pick') renderPick();
+  })().catch(err => {
+    picks = picks.filter(p => p.id !== tmpId); prepRows = prepRows.filter(r => r.pick !== tmpId);
+    savePicks(); if (tab === 'pick') renderPick();
+    toast(err.code ? err.message : `沒有存到「${t.name}」：連不上網路，請有訊號時再加一次`);
+  });
 };
 async function pickAction(body, okMsg, needVersion) {
   try {
