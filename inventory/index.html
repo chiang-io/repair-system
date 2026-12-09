@@ -104,7 +104,16 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 
 /* pick list */
 .pick{display:flex;gap:10px;align-items:flex-start}
-.pick input[type=checkbox]{width:26px;height:26px;margin-top:2px;flex:none;accent-color:var(--good)}
+.pick input[type=checkbox]{appearance:none;-webkit-appearance:none;width:26px;height:26px;margin:2px 0 0;flex:none;border:2px solid var(--muted);border-radius:7px;background:transparent;display:grid;place-content:center;cursor:pointer}
+.pick input[type=checkbox]:checked{background:var(--good);border-color:var(--good)}
+.pick input[type=checkbox]:checked::after{content:"";width:7px;height:13px;border:solid #fff;border-width:0 3px 3px 0;transform:translateY(-2px) rotate(45deg)}
+.pline{display:flex;flex-wrap:wrap;align-items:center;gap:6px 10px;margin-top:6px}
+.ptag{border:none;padding:2px 8px;border-radius:6px;background:var(--steel);color:#fff;font:inherit;font-size:13px;cursor:pointer}
+.ptag.none{background:var(--muted)}
+.pqty{border:none;background:none;padding:0;color:inherit;font:inherit;font-size:15px;cursor:pointer;text-decoration:underline dotted var(--muted);text-underline-offset:4px}
+.pqty b{font-size:18px}
+.pdate{color:var(--muted);font-size:13px}
+.pship{color:var(--good);font-size:13px}
 .pick .body{flex:1;min-width:0}
 .pick.done .name{text-decoration:line-through;color:var(--muted)}
 .pick .del{border:none;background:none;color:var(--muted);font-size:22px;line-height:1;padding:0 4px}
@@ -835,9 +844,11 @@ function renderPick() {
           <div class="body">
             <div class="name">${esc(p.name)}</div>
             <div class="code mono">${esc(p.code)}</div>
-            <div style="margin-top:4px">${pickWh(p) ? `<span class="whtag" style="margin-left:0">${esc(pickWh(p))} ${esc(whLabel(pickWh(p)))}</span>` : '<span class="whtag" style="margin-left:0;background:var(--muted)">未選倉</span>'}<button class="pedit" data-pwh="${esc(p.id)}" aria-label="改倉別">✏️</button></div>
-            <div class="qtyline">已備 <b>${fmt(preparedOf(p))}</b> 支/個<button class="pedit" data-qty="${esc(p.id)}" aria-label="改已備數量">✏️</button>${p.done ? '　<span style="color:var(--good);font-size:14px">已出貨</span>' : ''}</div>
-            <div class="meta" style="margin:2px 0 0">${when(p.at)} 加入・庫存：${esc(stockText(p.code))}</div>
+            <div class="pline">
+              <button class="ptag${pickWh(p) ? '' : ' none'}" data-pwh="${esc(p.id)}" aria-label="改倉別">${pickWh(p) ? `${esc(pickWh(p))} ${esc(whLabel(pickWh(p)))}` : '未選倉'}</button>
+              <button class="pqty" data-qty="${esc(p.id)}" aria-label="改已備數量">已備 <b>${fmt(preparedOf(p))}</b> 支/個</button>
+              <span class="pdate">${esc(new Date(p.at).getMonth() + 1 + '/' + new Date(p.at).getDate())}</span>${p.done ? '<span class="pship">已出貨</span>' : ''}
+            </div>
           </div>
           <button class="del" data-del="${esc(p.id)}" aria-label="刪除這筆">×</button>
         </article>`).join(''));
