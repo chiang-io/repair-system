@@ -27,11 +27,12 @@
   --hl:#3d3418; --bar:#0b1d2a; --bar-ink:#e2e9ee; color-scheme:dark }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-html{-webkit-text-size-adjust:100%}
+html{-webkit-text-size-adjust:100%;touch-action:manipulation}   /* 不要「點兩下放大」（計算機連按才不會跳），兩指放大照樣可以 */
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Noto Sans TC",system-ui,sans-serif;
   padding-bottom:env(safe-area-inset-bottom,0px)}
 .mono{font-family:"JetBrains Mono",ui-monospace,monospace}
 button,input,select{font:inherit;color:inherit}
+button,input,a,label,.card{touch-action:manipulation}
 button{cursor:pointer}
 .wrap{max-width:760px;margin:0 auto;padding:0 16px}
 
