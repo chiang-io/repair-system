@@ -712,7 +712,8 @@ $('camForm').onsubmit = async e => {
 /* ---------- 備料清單（大家共用，存在 Google 試算表；客戶名稱不放進 GitHub） ---------- */
 function savePicks() {
   store.set('inv-picks-shared', picks);
-  const n = picks.filter(p => !p.done).length;
+  // 分頁上顯示「幾家客戶」還有沒出貨的備料（沒寫客戶的算一家）
+  const n = new Set(picks.filter(p => !p.done).map(p => (p.customer || '').trim())).size;
   $('pickCount').textContent = n ? n : '';
 }
 function setPicks(list) {
