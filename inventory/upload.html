@@ -58,6 +58,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .negbox{margin-top:12px;padding:10px 12px;border:1px solid var(--bad);border-radius:10px}
 .neghead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--bad)}
 td.neg{color:var(--bad);font-weight:700}
+.negwh{margin-top:14px;padding:4px 10px;border-radius:6px;background:var(--steel);color:#fff;font-weight:700;display:flex;justify-content:space-between}
+.negwh span{font-weight:400;font-size:13px}
+.negbox table{margin-top:2px}
 ol.howto{margin:8px 0;padding-left:22px}
 ol.howto li{margin:6px 0}
 kbd{font-family:inherit;background:var(--good);color:#fff;border-radius:6px;padding:1px 8px;font-size:14px;white-space:nowrap}
@@ -198,20 +201,27 @@ function negRows(r) {
   const rank = w => { const i = NEG_ORDER.indexOf(w); return i < 0 ? 99 : i; };
   return r.rows.filter(x => x[3] < 0).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].localeCompare(b[1]));
 }
+function negGroups(list) {
+  const g = []; list.forEach(x => { const last = g[g.length - 1]; last && last[0] === x[0] ? last[1].push(x) : g.push([x[0], [x]]); });
+  return g;
+}
 function negHtml(r) {
   const list = negRows(r);
   if (!list.length) return '<p class="msg good">✓ 沒有負數庫存。</p>';
   return `<div class="negbox">
     <div class="neghead"><b>⚠ 負數庫存 ${list.length} 項</b><button class="btn ghost" id="negCopy" type="button">複製清單（貼到 LINE）</button></div>
-    <table><thead><tr><th>倉別</th><th>編號</th><th>品名</th><th class="num">結存</th></tr></thead><tbody>
-    ${list.map(x => `<tr><td class="mono">${esc(x[0])} ${esc(r.wh[x[0]] || '')}</td><td class="mono">${esc(x[1])}</td><td>${esc(x[2])}</td><td class="num neg">${fmt(x[3])}</td></tr>`).join('')}
-    </tbody></table>
+    ${negGroups(list).map(([w, items]) => `
+    <div class="negwh">${esc(w)} ${esc(r.wh[w] || '')}<span>${items.length} 項</span></div>
+    <table><tbody>
+    ${items.map(x => `<tr><td class="mono" style="width:30%">${esc(x[1])}</td><td>${esc(x[2])}</td><td class="num neg">${fmt(x[3])}</td></tr>`).join('')}
+    </tbody></table>`).join('')}
     <p class="muted">負數代表帳上出的比進的多，請到現場確認，或檢查高格有沒有漏打進貨、調撥。這只是提醒，不影響上傳。</p>
   </div>`;
 }
 async function copyNeg(r, btn) {
   const list = negRows(r);
-  const text = `負數庫存（${r.date} 報表，${list.length} 項）\n` + list.map((x, i) => `${i + 1}. ${x[0]} ${r.wh[x[0]] || ''}　${x[1]}　${x[2]}　${fmt(x[3])}`).join('\n');
+  const text = `負數庫存（${r.date} 報表，${list.length} 項）\n` + negGroups(list).map(([w, items]) =>
+    `\n【${w} ${r.wh[w] || ''}】\n` + items.map((x, i) => `${i + 1}. ${x[1]}　${x[2]}　${fmt(x[3])}`).join('\n')).join('\n');
   try { await navigator.clipboard.writeText(text); btn.textContent = '✓ 已複製'; }
   catch (e) { prompt('請全選複製：', text); }
   setTimeout(() => { btn.textContent = '複製清單（貼到 LINE）'; }, 2000);
