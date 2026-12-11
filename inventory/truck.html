@@ -132,6 +132,11 @@ const save = () => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } ca
 let tt;
 const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1800); };
 
+// 「今天疊」「明天疊」換成貼上那天的日期（M/D）
+function relDate(w) {
+  const d = new Date(); d.setDate(d.getDate() + (/明/.test(w) ? 1 : /後/.test(w) ? 2 : 0));
+  return (d.getMonth() + 1) + '/' + d.getDate();
+}
 // 一則訊息拆成欄位
 const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
 function parseOne(text) {
@@ -147,17 +152,25 @@ function parseOne(text) {
   }
   const drvM = rest.match(/司機(?:資料)?\s*[：:]?\s*(.*)$/);
   if (drvM) { r.drv = drvM[1].replace(/[。.\s]+$/, '').trim(); rest = rest.slice(0, drvM.index); }
+  // 括號裡 2～4 個中文字當成司機名字，例如「10000/貨（王大明）」；其他括號內容放「其他」
+  const pOther = [];
+  rest = rest.replace(/[（(]([^）)]{1,20})[）)]/g, (all, x) => {
+    x = x.trim();
+    if (!r.drv && /^[\u4e00-\u9fff]{2,4}$/.test(x)) r.drv = x; else pOther.push(x);
+    return '';
+  });
   const segs = rest.split(/[，,。；;]+/).map(s => s.trim()).filter(Boolean);
   const other = [];
   for (const s of segs) {
     let x;
     if (!r.fee && (x = s.match(/運費\s*[：:]?\s*\$?\s*([\d,]+)\s*元?\s*(?:[\/／]\s*(.+))?/))) { r.fee = x[1].replace(/,/g, ''); r.unit = (x[2] || '').trim(); }
     else if (!r.date && (x = s.match(/(\d{1,2})\s*[\/／月]\s*(\d{1,2})\s*日?\s*(.*)/)) && !/到/.test(x[3])) { r.date = +x[1] + '/' + +x[2]; if (x[3] && !/^(疊|疊車|裝|裝車|出|出車)$/.test(x[3])) other.push(x[3]); }
+    else if (!r.date && (x = s.match(/^(今天|今日|明天|明日|後天)\s*(.*)$/)) && !/到/.test(x[2])) { r.date = relDate(x[1]); if (x[2] && !/^(疊|疊車|裝|裝車|出|出車)$/.test(x[2])) other.push(x[2]); }
     else if (!r.arr && /到/.test(s)) r.arr = s;
     else if (!r.cust && !r.no) r.cust = s;
     else other.push(s);
   }
-  r.note = other.join('，');
+  r.note = other.concat(pOther).join('，');
   return r;
 }
 // 整段貼上：以「1.」「2、」這種開頭分則；沒有編號就一行一則
