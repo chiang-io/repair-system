@@ -55,6 +55,9 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .pw input{height:44px;border:1.5px solid var(--line);border-radius:10px;padding:0 12px;background:var(--sunk);min-width:0;flex:1 1 200px;max-width:280px}
 .msg{font-size:14px;margin-top:6px}
 .msg.bad{color:var(--bad)} .msg.good{color:var(--good)}
+.negbox{margin-top:12px;padding:10px 12px;border:1px solid var(--bad);border-radius:10px}
+.neghead{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap;color:var(--bad)}
+td.neg{color:var(--bad);font-weight:700}
 ol.howto{margin:8px 0;padding-left:22px}
 ol.howto li{margin:6px 0}
 kbd{font-family:inherit;background:var(--good);color:#fff;border-radius:6px;padding:1px 8px;font-size:14px;white-space:nowrap}
@@ -189,6 +192,30 @@ const drop = $('drop');
 ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+// 負數庫存：讀完檔案就列出來（倉別依 01、02、03、06、04 排），可以複製貼到 LINE
+const NEG_ORDER = ['01', '02', '03', '06', '04'];
+function negRows(r) {
+  const rank = w => { const i = NEG_ORDER.indexOf(w); return i < 0 ? 99 : i; };
+  return r.rows.filter(x => x[3] < 0).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1].localeCompare(b[1]));
+}
+function negHtml(r) {
+  const list = negRows(r);
+  if (!list.length) return '<p class="msg good">✓ 沒有負數庫存。</p>';
+  return `<div class="negbox">
+    <div class="neghead"><b>⚠ 負數庫存 ${list.length} 項</b><button class="btn ghost" id="negCopy" type="button">複製清單（貼到 LINE）</button></div>
+    <table><thead><tr><th>倉別</th><th>編號</th><th>品名</th><th class="num">結存</th></tr></thead><tbody>
+    ${list.map(x => `<tr><td class="mono">${esc(x[0])} ${esc(r.wh[x[0]] || '')}</td><td class="mono">${esc(x[1])}</td><td>${esc(x[2])}</td><td class="num neg">${fmt(x[3])}</td></tr>`).join('')}
+    </tbody></table>
+    <p class="muted">負數代表帳上出的比進的多，請到現場確認，或檢查高格有沒有漏打進貨、調撥。這只是提醒，不影響上傳。</p>
+  </div>`;
+}
+async function copyNeg(r, btn) {
+  const list = negRows(r);
+  const text = `負數庫存（${r.date} 報表，${list.length} 項）\n` + list.map((x, i) => `${i + 1}. ${x[0]} ${r.wh[x[0]] || ''}　${x[1]}　${x[2]}　${fmt(x[3])}`).join('\n');
+  try { await navigator.clipboard.writeText(text); btn.textContent = '✓ 已複製'; }
+  catch (e) { prompt('請全選複製：', text); }
+  setTimeout(() => { btn.textContent = '複製清單（貼到 LINE）'; }, 2000);
+}
 async function load(f) {
   $('result').innerHTML = '<p>讀取中…</p>';
   try {
@@ -207,7 +234,9 @@ async function load(f) {
       <p class="muted">「結存合計」可以和報表最後的「合計」比對，一樣就代表讀對了。${r.skipped ? `有 ${r.skipped} 行看不懂，已略過。` : ''}</p>
       ${by['?'] ? '<p class="msg bad"><b>有資料認不出是哪個倉（倉別「?」）。</b>請不要上傳，把這個檔案傳給 Claude 看看。</p>' : ''}
       ${r.ignored.length ? `<p class="muted">已略過不需要的倉：${r.ignored.map(x => `${esc(x.wh)} ${esc(x.name)}（${x.n} 筆）`).join('、')}。只保留 ${KEEP_WH.join('、')}。</p>` : ''}
+      ${negHtml(r)}
       ${KEEP_WH.some(w => !by[w]) ? `<p class="msg" style="color:var(--steel)">這份只有 <b>${Object.keys(by).sort().join('、')}</b> 倉：上傳後<b>只更新這幾個倉</b>，${KEEP_WH.filter(w => !by[w]).join('、')} 保留網站上原本的資料。</p>` : ''}`;
+    const nb = $('negCopy'); if (nb) nb.onclick = () => copyNeg(r, nb);
     $('upBox').hidden = false; showPwStep();
     checkPw();
     if (!$('pw1').value) $('pw1').focus();
