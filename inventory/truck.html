@@ -212,7 +212,7 @@ function render() {
     <td class="date" data-l="疊車日"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="date">${esc(r.date || '—')}</span><small>${esc(wday(r.date))}</small></td>
     ${ed(r, 'cust', 'cust')}
     <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td>
-    <td class="fee" data-l="運費">${r.fee ? `<button class="cp" data-cp="${esc(r.fee)}" title="點一下複製運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>` : ''}${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}<i>複製</i></button>` : ''}</td>
+    <td class="fee" data-l="運費">${r.fee ? `<button class="cp" data-cp="${esc(r.fee + (r.unit ? '/' + r.unit : ''))}" title="點一下複製運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>` : ''}${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}<i>複製</i></button>` : ''}</td>
     ${ed(r, 'arr', 'arr')}${ed(r, 'drv', 'drv')}${ed(r, 'note', 'note')}
     <td class="dl"><button class="del" aria-label="刪除這筆" data-del="${esc(r.id)}">×</button></td>
   </tr>`).join('') : '<tr><td colspan="9" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
