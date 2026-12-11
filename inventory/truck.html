@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>疊車資訊整理</title>
-<meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日、到貨、司機。可以勾選已打單、直接修改、複製到 Excel。像一張派車單或託運單的整理工具。">
+<meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日。可以勾選已打單、直接修改、複製到 Excel。像一張派車單或託運單的整理工具。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -118,7 +118,7 @@ tr.done td.cust{text-decoration:line-through}
   </div>
   <div class="scroll">
     <table>
-      <thead><tr><th>已打</th><th>疊車日</th><th>客戶</th><th>單號</th><th style="text-align:right">運費</th><th>到貨</th><th>司機</th><th>其他</th><th></th></tr></thead>
+      <thead><tr><th>已打</th><th>疊車日</th><th>客戶</th><th>單號</th><th style="text-align:right">運費</th><th>其他</th><th></th></tr></thead>
       <tbody id="rows"></tbody>
     </table>
   </div>
@@ -213,9 +213,9 @@ function render() {
     ${ed(r, 'cust', 'cust')}
     <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td>
     <td class="fee" data-l="運費">${r.fee ? `<button class="cp" data-cp="${esc(r.fee + (r.unit ? '/' + r.unit : ''))}" title="點一下複製運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>` : ''}${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}<i>複製</i></button>` : ''}</td>
-    ${ed(r, 'arr', 'arr')}${ed(r, 'drv', 'drv')}${ed(r, 'note', 'note')}
+    ${ed(r, 'note', 'note')}
     <td class="dl"><button class="del" aria-label="刪除這筆" data-del="${esc(r.id)}">×</button></td>
-  </tr>`).join('') : '<tr><td colspan="9" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
+  </tr>`).join('') : '<tr><td colspan="7" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
 }
 
 $('go').onclick = () => {
@@ -260,9 +260,9 @@ $('rows').addEventListener('focusout', e => {
 });
 $('rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
 $('copy').onclick = async () => {
-  const head = ['疊車日', '客戶', '單號', '批次', '運費', '單位', '到貨', '司機', '其他', '已打'];
+  const head = ['疊車日', '客戶', '單號', '批次', '運費', '單位', '其他', '已打'];
   const clean = s => String(s ?? '').replace(/[\t\n]/g, ' ');
-  const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.arr, r.drv, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
+  const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
   toast(await copyText(tsv) ? '已複製，到 Excel 按 Ctrl+V 貼上' : '這裡不能複製，請改用滑鼠選取表格');
 };
 $('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
