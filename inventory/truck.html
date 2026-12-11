@@ -55,6 +55,10 @@ td.no{font-family:Archivo,sans-serif;font-variant-numeric:tabular-nums;white-spa
 td.fee{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.fee b{font-family:Archivo,sans-serif;font-stretch:112%;font-size:18px}
 td.fee span{color:var(--mute);font-size:14px}
+.cp{border:1.5px dashed transparent;background:none;min-height:40px;padding:2px 8px;margin:-6px -8px 0 0;border-radius:6px;font-weight:400;display:inline-flex;align-items:baseline;gap:2px;color:var(--ink)}
+.cp i{font-style:normal;font-size:12px;font-weight:700;color:var(--red);margin-left:6px;align-self:center}
+.cp:hover{border-color:var(--red)}
+.cp.ok{background:var(--red);border-color:var(--red);color:#fff}.cp.ok span,.cp.ok i{color:#fff}
 .tag{display:inline-block;font-size:13px;font-weight:700;border:1.5px solid var(--red);color:var(--red);border-radius:4px;padding:0 5px;margin-left:4px;line-height:20px}
 td.note{color:var(--mute);font-size:14px}
 [contenteditable]{border-radius:3px}
@@ -208,7 +212,7 @@ function render() {
     <td class="date" data-l="疊車日"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="date">${esc(r.date || '—')}</span><small>${esc(wday(r.date))}</small></td>
     ${ed(r, 'cust', 'cust')}
     <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td>
-    <td class="fee" data-l="運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}` : ''}</td>
+    <td class="fee" data-l="運費">${r.fee ? `<button class="cp" data-cp="${esc(r.fee)}" title="點一下複製運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>` : ''}${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}<i>複製</i></button>` : ''}</td>
     ${ed(r, 'arr', 'arr')}${ed(r, 'drv', 'drv')}${ed(r, 'note', 'note')}
     <td class="dl"><button class="del" aria-label="刪除這筆" data-del="${esc(r.id)}">×</button></td>
   </tr>`).join('') : '<tr><td colspan="9" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
@@ -233,7 +237,18 @@ $('rows').addEventListener('change', e => {
   const id = e.target.dataset.done; if (!id) return;
   const r = rows.find(x => x.id === id); if (r) { r.done = e.target.checked; save(); render(); }
 });
-$('rows').addEventListener('click', e => {
+// 複製文字：先用 clipboard，不行再用舊方法
+async function copyText(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) {}
+  try { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok; } catch (e) { return false; }
+}
+$('rows').addEventListener('click', async e => {
+  const cp = e.target.closest('.cp');
+  if (cp) {
+    if (await copyText(cp.dataset.cp)) { cp.classList.add('ok'); cp.querySelector('i').textContent = '已複製'; toast(`已複製 ${cp.dataset.cp}`); setTimeout(() => { cp.classList.remove('ok'); cp.querySelector('i').textContent = '複製'; }, 1500); }
+    else toast('不能複製，請手動選取');
+    return;
+  }
   const id = e.target.dataset.del; if (!id) return;
   rows = rows.filter(x => x.id !== id); save(); render(); toast('已刪除');
 });
@@ -248,8 +263,7 @@ $('copy').onclick = async () => {
   const head = ['疊車日', '客戶', '單號', '批次', '運費', '單位', '到貨', '司機', '其他', '已打'];
   const clean = s => String(s ?? '').replace(/[\t\n]/g, ' ');
   const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.arr, r.drv, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
-  try { await navigator.clipboard.writeText(tsv); toast('已複製，到 Excel 按 Ctrl+V 貼上'); }
-  catch (e) { toast('這裡不能複製，請改用滑鼠選取表格'); }
+  toast(await copyText(tsv) ? '已複製，到 Excel 按 Ctrl+V 貼上' : '這裡不能複製，請改用滑鼠選取表格');
 };
 $('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
 let armed = 0;
