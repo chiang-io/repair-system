@@ -1,0 +1,251 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#16354d">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<link rel="manifest" href="manifest.webmanifest">
+<title>疊車資訊整理</title>
+<meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日、到貨、司機。可以勾選已打單、直接修改、複製到 Excel。像一張派車單或託運單的整理工具。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<style>
+/* VOICE work tool for the person keying shipping orders: plain, fast, dense
+   IDEA a freight dispatch sheet (派車單): ruled rows, big hanging dates, red stamp for done
+   PICTURE the dispatch sheet itself, filled with the pasted messages
+   COLOUR white, black ink, signal red #e4002b, one grey; night #0e0e0e
+   TYPE Archivo wide 800 for dates and numbers + Noto Sans TC
+   LAYOUT paste box on top in one strip, sheet full width below; phone stacks rows into cards */
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--sunk:light-dark(#f3f3f3,#1a1a1a);--red:light-dark(#e4002b,#ff4b5f);--done:light-dark(#f6f6f6,#151515)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
+.band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
+.wrap{max-width:1240px;margin:0 auto}
+.appbar{background:#16354d;color:#fff;padding:env(safe-area-inset-top,0px) max(4vw,16px) 0}
+.appbar .wrap{display:flex;align-items:center;gap:12px;min-height:52px}
+.appbar a{color:#fff;text-decoration:none;font-weight:700;font-size:16px;padding:8px 12px 8px 0;min-height:44px;display:inline-flex;align-items:center}
+.appbar a:focus-visible{outline:2px solid #f2a900}
+header.band{padding-bottom:12px}
+h1{font-size:clamp(30px,4vw,44px);line-height:1.05;letter-spacing:-.02em;margin:0;font-weight:900}
+.sub{color:var(--mute);margin:6px 0 0}
+.paste{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:12px;align-items:stretch;margin-top:18px}
+textarea{width:100%;min-height:110px;font:16px/1.5 inherit;font-family:inherit;color:var(--ink);background:var(--sunk);border:1.5px solid var(--line);border-radius:6px;padding:10px 12px;resize:vertical}
+textarea:focus,button:focus-visible,[contenteditable]:focus{outline:2px solid var(--red);outline-offset:1px}
+.btns{display:flex;flex-direction:column;gap:8px}
+button{font:inherit;font-weight:700;min-height:44px;padding:0 18px;border-radius:6px;border:1.5px solid var(--ink);background:var(--bg);color:var(--ink);cursor:pointer;white-space:nowrap}
+button.main{background:var(--red);border-color:var(--red);color:#fff}
+button:active{transform:translateY(1px)}
+.bar{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center;justify-content:space-between;border-bottom:3px solid var(--ink);padding-bottom:8px}
+.bar h2{margin:0;font-size:20px}
+.bar .tools{display:flex;flex-wrap:wrap;gap:8px}
+.bar .tools button{min-height:40px;padding:0 14px;font-size:15px}
+.count{color:var(--mute);font-weight:500;font-size:15px;margin-left:6px}
+.scroll{overflow-x:auto}
+table{width:100%;border-collapse:collapse}
+th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
+td.date{font-family:Archivo,"Noto Sans TC",sans-serif;font-stretch:112%;font-weight:800;font-size:26px;line-height:1;white-space:nowrap;letter-spacing:-.01em}
+td.date small{display:block;font:500 13px "Noto Sans TC",sans-serif;color:var(--mute);margin-top:4px;letter-spacing:0}
+td.cust{font-weight:700;font-size:17px}
+td.no{font-family:Archivo,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
+td.fee{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
+td.fee b{font-family:Archivo,sans-serif;font-stretch:112%;font-size:18px}
+td.fee span{color:var(--mute);font-size:14px}
+.tag{display:inline-block;font-size:13px;font-weight:700;border:1.5px solid var(--red);color:var(--red);border-radius:4px;padding:0 5px;margin-left:4px;line-height:20px}
+td.note{color:var(--mute);font-size:14px}
+[contenteditable]{border-radius:3px}
+[contenteditable]:hover{background:var(--sunk)}
+.chk{width:24px;height:24px;accent-color:var(--red);cursor:pointer;margin:2px 0 0}
+tr.done td{background:var(--done)}
+tr.done td:not(.ck){opacity:.45}
+tr.done td.cust{text-decoration:line-through}
+.del{border:none;background:none;min-height:36px;padding:0 6px;color:var(--mute);font-size:20px;font-weight:400}
+.empty{padding:40px 8px;color:var(--mute);text-align:center;border-bottom:1px solid var(--line)}
+.raw{margin-top:18px;color:var(--mute);font-size:14px}
+.raw summary{cursor:pointer}
+.raw pre{white-space:pre-wrap;background:var(--sunk);padding:10px;border-radius:6px;font-size:14px}
+.toast{position:fixed;left:50%;bottom:20px;transform:translateX(-50%);background:var(--ink);color:var(--bg);padding:10px 18px;border-radius:6px;font-weight:700;opacity:0;transition:opacity .2s;pointer-events:none}
+.toast.on{opacity:1}
+.sample{font-size:13px;color:var(--mute);margin:8px 0 0}
+@media(prefers-reduced-motion:reduce){.toast{transition:none}}
+@media(max-width:600px){
+  .paste{grid-template-columns:1fr}
+  .btns{flex-direction:row}.btns button{flex:1}
+  thead{display:none}
+  table,tbody,tr,td{display:block}
+  tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
+  td{border:0;padding:0}
+  td.ck{grid-row:1/span 3}
+  td.date{grid-column:2;font-size:22px}
+  td.dl{grid-column:3;grid-row:1}
+  td.cust,td.no,td.fee,td.arr,td.drv,td.note{grid-column:2/span 2;text-align:left}
+  td[data-l]:not(.cust):not(.date):not(:empty)::before{content:attr(data-l)"：";color:var(--mute);font-size:13px;font-weight:500;font-family:"Noto Sans TC",sans-serif}
+  td:empty{display:none}
+}
+</style>
+</head>
+<body>
+<nav class="appbar"><div class="wrap"><a href="./">← 回庫存查詢</a></div></nav>
+<header class="band"><div class="wrap">
+  <h1>疊車資訊整理</h1>
+  <p class="sub">把 LINE 上的叫車訊息整段貼進來，按「整理」，排成表格方便打單。</p>
+  <div class="paste">
+    <textarea id="src" placeholder="例如：&#10;1.範例工程1150000001運費：14500/板，12/14疊，當天到。司機資料：王大明&#10;2.示範建設1150000002①運費：12500/貨，12/16疊，當天到。"></textarea>
+    <div class="btns">
+      <button class="main" id="go">整理</button>
+      <button id="clr">清掉貼上</button>
+    </div>
+  </div>
+  <p class="sample" id="sampleNote"></p>
+</div></header>
+
+<main class="band" style="padding-top:8px"><div class="wrap">
+  <div class="bar">
+    <h2>派車清單<span class="count" id="cnt"></span></h2>
+    <div class="tools">
+      <button id="copy">複製到 Excel</button>
+      <button id="clearDone">刪掉已打單</button>
+      <button id="clearAll">全部清空</button>
+    </div>
+  </div>
+  <div class="scroll">
+    <table>
+      <thead><tr><th>已打</th><th>疊車日</th><th>客戶</th><th>單號</th><th style="text-align:right">運費</th><th>到貨</th><th>司機</th><th>其他</th><th></th></tr></thead>
+      <tbody id="rows"></tbody>
+    </table>
+  </div>
+  <p class="raw" id="skipBox"></p>
+</div></main>
+<div class="toast" id="toast"></div>
+
+<script>
+{
+const KEY = 'truck-rows-v1';
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch (e) { return null; } };
+const save = () => { try { localStorage.setItem(KEY, JSON.stringify(rows)); } catch (e) {} };
+let tt;
+const toast = m => { const t = $('toast'); t.textContent = m; t.classList.add('on'); clearTimeout(tt); tt = setTimeout(() => t.classList.remove('on'), 1800); };
+
+// 一則訊息拆成欄位
+const CIRC = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+function parseOne(text) {
+  const r = { id: Math.random().toString(36).slice(2, 9), cust: '', no: '', tag: '', fee: '', unit: '', date: '', arr: '', drv: '', note: '', done: false };
+  let t = text.replace(/^\s*\d{1,3}\s*[.、．)）]\s*/, '').replace(/\s+/g, ' ').trim();
+  const m = t.match(/(\d{10})\s*([①-⑳]|[(（]\d{1,2}[)）])?/);
+  let rest = t;
+  if (m) {
+    r.no = m[1];
+    if (m[2]) { const d = m[2].replace(/[^\d①-⑳]/g, ''); r.tag = CIRC.includes(d) ? '第' + (CIRC.indexOf(d) + 1) + '批' : '第' + d + '批'; }
+    r.cust = t.slice(0, m.index).replace(/[：:，,\s]+$/, '').trim();
+    rest = t.slice(m.index + m[0].length);
+  }
+  const drvM = rest.match(/司機(?:資料)?\s*[：:]?\s*(.*)$/);
+  if (drvM) { r.drv = drvM[1].replace(/[。.\s]+$/, '').trim(); rest = rest.slice(0, drvM.index); }
+  const segs = rest.split(/[，,。；;]+/).map(s => s.trim()).filter(Boolean);
+  const other = [];
+  for (const s of segs) {
+    let x;
+    if (!r.fee && (x = s.match(/運費\s*[：:]?\s*\$?\s*([\d,]+)\s*元?\s*(?:[\/／]\s*(.+))?/))) { r.fee = x[1].replace(/,/g, ''); r.unit = (x[2] || '').trim(); }
+    else if (!r.date && (x = s.match(/(\d{1,2})\s*[\/／月]\s*(\d{1,2})\s*日?\s*(.*)/)) && !/到/.test(x[3])) { r.date = +x[1] + '/' + +x[2]; if (x[3] && !/^(疊|疊車|裝|裝車|出|出車)$/.test(x[3])) other.push(x[3]); }
+    else if (!r.arr && /到/.test(s)) r.arr = s;
+    else if (!r.cust && !r.no) r.cust = s;
+    else other.push(s);
+  }
+  r.note = other.join('，');
+  return r;
+}
+// 整段貼上：以「1.」「2、」這種開頭分則；沒有編號就一行一則
+function parseAll(text) {
+  const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
+    .filter(l => !/(上午|下午|AM|PM)\s*\d{1,2}:\d{2}\s*$/i.test(l) && !/^\d{1,2}:\d{2}$/.test(l));   // LINE 的名字＋時間那行不要
+  const numbered = lines.some(l => /^\d{1,3}\s*[.、．)）]/.test(l));
+  const items = [];
+  for (const l of lines) {
+    if (!numbered || /^\d{1,3}\s*[.、．)）]/.test(l) || !items.length) items.push(l);
+    else items[items.length - 1] += ' ' + l;
+  }
+  const ok = [], skip = [];
+  for (const it of items) {
+    if (/\d{10}/.test(it) || /運費/.test(it)) ok.push(parseOne(it)); else skip.push(it);
+  }
+  return { ok, skip };
+}
+const dkey = d => { const m = String(d).match(/(\d+)\/(\d+)/); return m ? (+m[1]) * 100 + (+m[2]) : 9999; };
+const wday = d => { const m = String(d).match(/(\d+)\/(\d+)/); if (!m) return ''; const now = new Date(); let y = now.getFullYear(); if (+m[1] < now.getMonth() - 5) y++; const dt = new Date(y, +m[1] - 1, +m[2]); return isNaN(dt) ? '' : '週' + '日一二三四五六'[dt.getDay()]; };
+
+let rows = load();
+let isSample = false;
+if (!rows) { isSample = true; rows = parseAll('1.範例工程1150000001運費：14500/板，12/14疊，當天到。司機資料：王大明\n2.示範建設1150000002①運費：12500/貨，12/16疊，當天到。\n3.樣本鋼構1150000003運費：9800/車，12/15疊，隔天到，要吊車').ok; }
+
+const FIELDS = { cust: '客戶', no: '單號', arr: '到貨', drv: '司機', note: '其他' };
+const ed = (r, k, cls) => `<td class="${cls}" data-l="${FIELDS[k]}" contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="${k}">${esc(r[k])}</td>`;
+function render() {
+  rows.sort((a, b) => (a.done - b.done) || dkey(a.date) - dkey(b.date));
+  const left = rows.filter(r => !r.done).length;
+  $('cnt').textContent = rows.length ? `${rows.length} 筆，還沒打 ${left} 筆` : '';
+  $('sampleNote').textContent = isSample ? '下面是範例資料，貼上你自己的訊息按「整理」就會換掉。' : '';
+  $('rows').innerHTML = rows.length ? rows.map(r => `<tr class="${r.done ? 'done' : ''}">
+    <td class="ck"><input type="checkbox" class="chk" aria-label="已打單" data-done="${esc(r.id)}" ${r.done ? 'checked' : ''}></td>
+    <td class="date" data-l="疊車日"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="date">${esc(r.date || '—')}</span><small>${esc(wday(r.date))}</small></td>
+    ${ed(r, 'cust', 'cust')}
+    <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td>
+    <td class="fee" data-l="運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}` : ''}</td>
+    ${ed(r, 'arr', 'arr')}${ed(r, 'drv', 'drv')}${ed(r, 'note', 'note')}
+    <td class="dl"><button class="del" aria-label="刪除這筆" data-del="${esc(r.id)}">×</button></td>
+  </tr>`).join('') : '<tr><td colspan="9" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
+}
+
+$('go').onclick = () => {
+  const { ok, skip } = parseAll($('src').value);
+  if (!ok.length) { toast('沒找到單號或運費，請確認貼的內容'); return; }
+  if (isSample) { rows = []; isSample = false; }
+  let add = 0, upd = 0;
+  for (const n of ok) {
+    const old = n.no && rows.find(r => r.no === n.no && r.tag === n.tag);
+    if (old) { Object.assign(old, { ...n, id: old.id, done: old.done }); upd++; } else { rows.push(n); add++; }
+  }
+  save(); render();
+  $('skipBox').innerHTML = skip.length ? `<details class="raw"><summary>有 ${skip.length} 行看不出是叫車訊息，沒放進表格（點開看）</summary><pre>${esc(skip.join('\n'))}</pre></details>` : '';
+  $('src').value = '';
+  toast(`新增 ${add} 筆${upd ? `，更新 ${upd} 筆` : ''}`);
+};
+$('clr').onclick = () => { $('src').value = ''; $('src').focus(); };
+$('rows').addEventListener('change', e => {
+  const id = e.target.dataset.done; if (!id) return;
+  const r = rows.find(x => x.id === id); if (r) { r.done = e.target.checked; save(); render(); }
+});
+$('rows').addEventListener('click', e => {
+  const id = e.target.dataset.del; if (!id) return;
+  rows = rows.filter(x => x.id !== id); save(); render(); toast('已刪除');
+});
+$('rows').addEventListener('focusout', e => {
+  const el = e.target, id = el.dataset && el.dataset.id; if (!id) return;
+  const r = rows.find(x => x.id === id); if (!r) return;
+  const v = el.textContent.trim(); const k = el.dataset.k;
+  if (r[k] !== v && !(k === 'date' && v === '—')) { r[k] = v; save(); if (k === 'date') render(); }
+});
+$('rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
+$('copy').onclick = async () => {
+  const head = ['疊車日', '客戶', '單號', '批次', '運費', '單位', '到貨', '司機', '其他', '已打'];
+  const clean = s => String(s ?? '').replace(/[\t\n]/g, ' ');
+  const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.arr, r.drv, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
+  try { await navigator.clipboard.writeText(tsv); toast('已複製，到 Excel 按 Ctrl+V 貼上'); }
+  catch (e) { toast('這裡不能複製，請改用滑鼠選取表格'); }
+};
+$('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
+let armed = 0;
+$('clearAll').onclick = e => {
+  if (Date.now() - armed > 3000) { armed = Date.now(); e.target.textContent = '再按一次確定清空'; setTimeout(() => { e.target.textContent = '全部清空'; }, 3000); return; }
+  armed = 0; rows = []; isSample = false; save(); render(); e.target.textContent = '全部清空'; toast('已清空');
+};
+render();
+}
+</script>
+</body>
+</html>
