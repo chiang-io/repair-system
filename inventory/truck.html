@@ -24,7 +24,7 @@
 html,body{margin:0}
 body{background:var(--bg);color:var(--ink);font:16px/1.55 "Noto Sans TC",system-ui,sans-serif;overflow-x:clip}
 .band{padding:clamp(20px,3vw,40px) max(4vw,16px)}
-.wrap{max-width:1240px;margin:0 auto}
+.wrap{max-width:1000px;margin:0 auto}
 .appbar{background:#16354d;color:#fff;padding:env(safe-area-inset-top,0px) max(4vw,16px) 0}
 .appbar .wrap{display:flex;align-items:center;gap:12px;min-height:52px}
 .appbar a{color:#fff;text-decoration:none;font-weight:700;font-size:16px;padding:8px 12px 8px 0;min-height:44px;display:inline-flex;align-items:center}
@@ -60,7 +60,9 @@ td.fee span{color:var(--mute);font-size:14px}
 .cp:hover{border-color:var(--red)}
 .cp.ok{background:var(--red);border-color:var(--red);color:#fff}.cp.ok span,.cp.ok i{color:#fff}
 .tag{display:inline-block;font-size:13px;font-weight:700;border:1.5px solid var(--red);color:var(--red);border-radius:4px;padding:0 5px;margin-left:4px;line-height:20px}
-td.note{color:var(--mute);font-size:14px}
+td.note{color:var(--mute);font-size:14px;width:100%}   /* 多的寬度都給「其他」，前面幾欄才不會拉很開 */
+td.date,td.cust,td.no,td.fee{white-space:nowrap}
+th:not(:last-child){padding-right:20px}
 [contenteditable]{border-radius:3px}
 [contenteditable]:hover{background:var(--sunk)}
 .chk{width:24px;height:24px;accent-color:var(--red);cursor:pointer;margin:2px 0 0}
