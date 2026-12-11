@@ -366,8 +366,16 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <div class="mono" style="color:var(--steel);font-size:14px" id="repCode"></div>
     <div class="sys" id="repSys"></div>
     <label class="f" for="repQty">現場實際數量</label>
-    <input id="repQty" type="number" inputmode="numeric" step="any" required placeholder="點到幾個？">
+    <div class="calcin"><input id="repQty" type="text" inputmode="decimal" autocomplete="off" required placeholder="點到幾個？（可打 12x50+8）"><span class="eq" id="repQtyEq"></span></div>
     <div class="live" id="repLive"></div>
+    <button type="button" class="btn ghost calctog" id="repCalcToggle" style="margin-top:8px;padding:6px 12px">🧮 計算機</button>
+    <div class="calc" id="repCalc" hidden>
+<button type="button" data-k="7">7</button><button type="button" data-k="8">8</button><button type="button" data-k="9">9</button><button type="button" data-k="/" class="op">÷</button>
+      <button type="button" data-k="4">4</button><button type="button" data-k="5">5</button><button type="button" data-k="6">6</button><button type="button" data-k="*" class="op">×</button>
+      <button type="button" data-k="1">1</button><button type="button" data-k="2">2</button><button type="button" data-k="3">3</button><button type="button" data-k="-" class="op">−</button>
+      <button type="button" data-k="0">0</button><button type="button" data-k=".">.</button><button type="button" data-k="back">←</button><button type="button" data-k="+" class="op">+</button>
+      <button type="button" data-k="C" class="wide">C 清除</button><button type="button" data-k="=" class="wide eqk">＝</button>
+    </div>
     <label class="f" for="repNote">備註（選填）</label>
     <input id="repNote" type="text" placeholder="例如：A 區架上只有 3 包">
     <div class="btnrow">
@@ -1066,19 +1074,31 @@ function openReport(code, wh) {
   $('repName').textContent = g.name;
   $('repCode').textContent = `${code}　${wh} ${whLabel(wh)}`;
   $('repSys').innerHTML = `系統數量：<b>${fmt(st.qty)}</b>　<span style="color:var(--muted);font-size:13px">（${esc(whDate(wh))} 報表）</span>`;
-  $('repQty').value = ''; $('repNote').value = ''; $('repLive').textContent = '';
+  $('repQty').value = ''; $('repNote').value = ''; $('repLive').textContent = ''; $('repQtyEq').textContent = '';
   $('repDlg').showModal();
   $('repQty').focus();   // 在點擊當下就聚焦，iPhone 才會直接跳出鍵盤
 }
-$('repQty').oninput = () => {
-  const v = parseFloat($('repQty').value);
-  $('repLive').innerHTML = isNaN(v) || !repTarget ? '' : `和系統相比：${diffHtml({ actual: v, sys: repTarget.sys })}`;
-};
+function repLive() {
+  const raw = $('repQty').value, v = calcVal(raw);
+  $('repQtyEq').textContent = isExpr(raw) && !isNaN(v) ? `＝ ${fmt(v)}` : '';
+  $('repLive').innerHTML = isNaN(v) || !repTarget ? (raw.trim() && repTarget ? '<span style="color:var(--bad)">算式看不懂，請檢查</span>' : '') : `和系統相比：${diffHtml({ actual: v, sys: repTarget.sys })}`;
+}
+$('repQty').oninput = repLive;
+$('repCalc').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
+  const f = $('repQty'), k = b.dataset.k;
+  if (k === 'C') f.value = '';
+  else if (k === 'back') f.value = f.value.slice(0, -1);
+  else if (k === '=') { const v = calcVal(f.value); if (!isNaN(v)) f.value = v; }
+  else f.value += ({ '*': '×', '/': '÷', '-': '−' })[k] || k;
+  repLive();
+});
+$('repCalcToggle').onclick = () => setCalc($('repCalc').hidden);
 $('repCancel').onclick = () => $('repDlg').close();
 $('repForm').onsubmit = async e => {
   e.preventDefault();
-  const v = parseFloat($('repQty').value);
+  const v = calcVal($('repQty').value);
   if (isNaN(v) || !repTarget) { $('repQty').focus(); return; }
+  $('repQty').value = v; $('repQtyEq').textContent = '';
   if (repSending) return;
   repSending = true;
   const btn = $('repForm').querySelector('[type=submit]'); btn.disabled = true; btn.textContent = '送出中…';
@@ -1252,8 +1272,10 @@ let calcField = 'cdQty';
 ['cdQty', 'cdPrep'].forEach(id => $(id).addEventListener('focus', () => { calcField = id; }));
 // 計算機開著時不跳出手機鍵盤（會擋住計算機）；開或關會記住，下次打開視窗照舊
 function setCalc(open) {
-  $('calc').hidden = !open; $('calcToggle').textContent = open ? '🧮 收起計算機' : '🧮 計算機';
-  ['cdQty', 'cdPrep'].forEach(id => $(id).setAttribute('inputmode', open ? 'none' : 'decimal'));
+  // 盤點和抽點共用同一個「計算機開／關」設定
+  $('calc').hidden = $('repCalc').hidden = !open;
+  $('calcToggle').textContent = $('repCalcToggle').textContent = open ? '🧮 收起計算機' : '🧮 計算機';
+  ['cdQty', 'cdPrep', 'repQty'].forEach(id => $(id).setAttribute('inputmode', open ? 'none' : 'decimal'));
   store.set('inv-calc', open);
   if (open && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
