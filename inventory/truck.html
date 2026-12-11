@@ -10,13 +10,13 @@
 <title>疊車資訊整理</title>
 <meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日。可以勾選已打單、直接修改、複製到 Excel。像一張派車單或託運單的整理工具。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
-<link href="https://fonts.googleapis.com/css2?family=Archivo:wdth,wght@112,800&family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
 /* VOICE work tool for the person keying shipping orders: plain, fast, dense
    IDEA a freight dispatch sheet (派車單): ruled rows, big hanging dates, red stamp for done
    PICTURE the dispatch sheet itself, filled with the pasted messages
    COLOUR white, black ink, signal red #e4002b, one grey; night #0e0e0e
-   TYPE Archivo wide 800 for dates and numbers + Noto Sans TC
+   TYPE Noto Sans TC throughout, one size for the main columns
    LAYOUT paste box on top in one strip, sheet full width below; phone stacks rows into cards */
 :root{color-scheme:light dark;--bg:light-dark(#fff,#0e0e0e);--ink:light-dark(#111,#eee);--mute:light-dark(#6b6b6b,#9a9a9a);--line:light-dark(#d9d9d9,#2c2c2c);--sunk:light-dark(#f3f3f3,#1a1a1a);--red:light-dark(#e4002b,#ff4b5f);--done:light-dark(#f6f6f6,#151515)}
 :root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
@@ -48,12 +48,14 @@ button:active{transform:translateY(1px)}
 table{width:100%;border-collapse:collapse}
 th{text-align:left;font-size:13px;color:var(--mute);font-weight:500;padding:8px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
 td{padding:10px 8px;border-bottom:1px solid var(--line);vertical-align:top}
-td.date{font-family:Archivo,"Noto Sans TC",sans-serif;font-stretch:112%;font-weight:800;font-size:26px;line-height:1;white-space:nowrap;letter-spacing:-.01em}
-td.date small{display:block;font:500 13px "Noto Sans TC",sans-serif;color:var(--mute);margin-top:4px;letter-spacing:0}
-td.cust{font-weight:700;font-size:17px}
-td.no{font-family:Archivo,sans-serif;font-variant-numeric:tabular-nums;white-space:nowrap}
-td.fee{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
-td.fee b{font-family:Archivo,sans-serif;font-stretch:112%;font-size:18px}
+/* 疊車日、客戶、單號、運費同一種字、同一個大小，看起來才平均 */
+td.date,td.cust,td.no,td.fee{font-size:19px;line-height:1.4;font-variant-numeric:tabular-nums}
+td.date{font-weight:700}
+td.date small{font-size:13px;font-weight:500;color:var(--mute);margin-left:6px}
+td.cust{font-weight:700}
+td.no{font-weight:500;letter-spacing:.02em}
+td.fee{text-align:right}
+td.fee b{font-weight:700}
 td.fee span{color:var(--mute);font-size:14px}
 .cpi{border:none;background:none;min-height:0;width:34px;height:34px;padding:0;margin:-8px -4px -8px 2px;border-radius:6px;color:var(--mute);display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}
 .cpi:hover{background:var(--sunk);color:var(--ink)}
@@ -85,7 +87,7 @@ tr.done td.cust{text-decoration:line-through}
   tr{display:grid;grid-template-columns:auto minmax(0,1fr) auto;gap:2px 12px;padding:12px 0;border-bottom:1px solid var(--line)}
   td{border:0;padding:0}
   td.ck{grid-row:1/span 3}
-  td.date{grid-column:2;font-size:22px}
+  td.date{grid-column:2}
   td.dl{grid-column:3;grid-row:1}
   td.cust,td.no,td.fee,td.arr,td.drv,td.note{grid-column:2/span 2;text-align:left}
   td[data-l]:not(.cust):not(.date):not(:empty)::before{content:attr(data-l)"：";color:var(--mute);font-size:13px;font-weight:500;font-family:"Noto Sans TC",sans-serif}
