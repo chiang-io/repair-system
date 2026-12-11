@@ -55,10 +55,9 @@ td.no{font-family:Archivo,sans-serif;font-variant-numeric:tabular-nums;white-spa
 td.fee{text-align:right;white-space:nowrap;font-variant-numeric:tabular-nums}
 td.fee b{font-family:Archivo,sans-serif;font-stretch:112%;font-size:18px}
 td.fee span{color:var(--mute);font-size:14px}
-.cp{border:1.5px dashed transparent;background:none;min-height:40px;padding:2px 8px;margin:-6px -8px 0 0;border-radius:6px;font-weight:400;display:inline-flex;align-items:baseline;gap:2px;color:var(--ink)}
-.cp i{font-style:normal;font-size:12px;font-weight:700;color:var(--red);margin-left:6px;align-self:center}
-.cp:hover{border-color:var(--red)}
-.cp.ok{background:var(--red);border-color:var(--red);color:#fff}.cp.ok span,.cp.ok i{color:#fff}
+.cpi{border:none;background:none;min-height:0;width:34px;height:34px;padding:0;margin:-8px -4px -8px 2px;border-radius:6px;color:var(--mute);display:inline-flex;align-items:center;justify-content:center;vertical-align:middle}
+.cpi:hover{background:var(--sunk);color:var(--ink)}
+.cpi.ok{color:var(--red)}
 .tag{display:inline-block;font-size:13px;font-weight:700;border:1.5px solid var(--red);color:var(--red);border-radius:4px;padding:0 5px;margin-left:4px;line-height:20px}
 td.note{color:var(--mute);font-size:14px;width:100%}   /* 多的寬度都給「其他」，前面幾欄才不會拉很開 */
 td.date,td.cust,td.no,td.fee{white-space:nowrap}
@@ -202,6 +201,10 @@ let rows = load();
 let isSample = false;
 if (!rows) { isSample = true; rows = parseAll('1.範例工程1150000001運費：14500/板，12/14疊，當天到。司機資料：王大明\n2.示範建設1150000002①運費：12500/貨，12/16疊，當天到。\n3.樣本鋼構1150000003運費：9800/車，12/15疊，隔天到，要吊車').ok; }
 
+// 複製圖示（兩張重疊的紙），複製好變成打勾
+const ICO_COPY = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+const ICO_OK = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+const cpBtn = (v, label) => `<button class="cpi" data-cp="${esc(v)}" aria-label="複製${label}" title="複製${label}">${ICO_COPY}</button>`;
 const FIELDS = { cust: '客戶', no: '單號', arr: '到貨', drv: '司機', note: '其他' };
 const ed = (r, k, cls) => `<td class="${cls}" data-l="${FIELDS[k]}" contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="${k}">${esc(r[k])}</td>`;
 function render() {
@@ -213,8 +216,8 @@ function render() {
     <td class="ck"><input type="checkbox" class="chk" aria-label="已打單" data-done="${esc(r.id)}" ${r.done ? 'checked' : ''}></td>
     <td class="date" data-l="疊車日"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="date">${esc(r.date || '—')}</span><small>${esc(wday(r.date))}</small></td>
     ${ed(r, 'cust', 'cust')}
-    <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}</td>
-    <td class="fee" data-l="運費">${r.fee ? `<button class="cp" data-cp="${esc(r.fee + (r.unit ? '/' + r.unit : ''))}" title="點一下複製運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>` : ''}${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}<i>複製</i></button>` : ''}</td>
+    <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}${r.no ? cpBtn(r.no, '單號') : ''}</td>
+    <td class="fee" data-l="運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}${cpBtn(r.fee + (r.unit ? '/' + r.unit : ''), '運費')}` : ''}</td>
     ${ed(r, 'note', 'note')}
     <td class="dl"><button class="del" aria-label="刪除這筆" data-del="${esc(r.id)}">×</button></td>
   </tr>`).join('') : '<tr><td colspan="7" class="empty">還沒有資料，把 LINE 訊息貼到上面按「整理」。</td></tr>';
@@ -245,9 +248,9 @@ async function copyText(t) {
   try { const a = document.createElement('textarea'); a.value = t; a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok; } catch (e) { return false; }
 }
 $('rows').addEventListener('click', async e => {
-  const cp = e.target.closest('.cp');
+  const cp = e.target.closest('.cpi');
   if (cp) {
-    if (await copyText(cp.dataset.cp)) { cp.classList.add('ok'); cp.querySelector('i').textContent = '已複製'; toast(`已複製 ${cp.dataset.cp}`); setTimeout(() => { cp.classList.remove('ok'); cp.querySelector('i').textContent = '複製'; }, 1500); }
+    if (await copyText(cp.dataset.cp)) { cp.classList.add('ok'); cp.innerHTML = ICO_OK; toast(`已複製 ${cp.dataset.cp}`); setTimeout(() => { cp.classList.remove('ok'); cp.innerHTML = ICO_COPY; }, 1500); }
     else toast('不能複製，請手動選取');
     return;
   }
