@@ -53,6 +53,8 @@ td.date,td.cust,td.no,td.fee{font-size:19px;line-height:1.4;font-variant-numeric
 td.date{font-weight:700}
 td.date small{font-size:13px;font-weight:500;color:var(--mute);margin-left:6px}
 td.cust{font-weight:700}
+.chip{display:inline-block;border:1.5px solid var(--ink);border-radius:6px;padding:0 8px;line-height:1.5}
+.chip:empty{display:none}
 td.no{font-weight:500;letter-spacing:.02em}
 td.fee{text-align:right}
 td.fee b{font-weight:700}
@@ -69,7 +71,7 @@ th:not(:last-child){padding-right:20px}
 .chk{width:24px;height:24px;accent-color:var(--red);cursor:pointer;margin:2px 0 0}
 tr.done td{background:var(--done)}
 tr.done td:not(.ck){opacity:.45}
-tr.done td.cust{text-decoration:line-through}
+tr.done td.cust .chip{text-decoration:line-through}
 .del{border:none;background:none;min-height:36px;padding:0 6px;color:var(--mute);font-size:20px;font-weight:400}
 .empty{padding:40px 8px;color:var(--mute);text-align:center;border-bottom:1px solid var(--line)}
 .raw{margin-top:18px;color:var(--mute);font-size:14px}
@@ -217,7 +219,7 @@ function render() {
   $('rows').innerHTML = rows.length ? rows.map(r => `<tr class="${r.done ? 'done' : ''}">
     <td class="ck"><input type="checkbox" class="chk" aria-label="已打單" data-done="${esc(r.id)}" ${r.done ? 'checked' : ''}></td>
     <td class="date" data-l="疊車日"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="date">${esc(r.date || '—')}</span><small>${esc(wday(r.date))}</small></td>
-    ${ed(r, 'cust', 'cust')}
+    <td class="cust" data-l="客戶"><span class="chip" contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="cust">${esc(r.cust)}</span></td>
     <td class="no" data-l="單號"><span contenteditable="plaintext-only" spellcheck="false" data-id="${esc(r.id)}" data-k="no">${esc(r.no)}</span>${r.tag ? `<span class="tag">${esc(r.tag)}</span>` : ''}${r.no ? cpBtn(r.no, '單號') : ''}</td>
     <td class="fee" data-l="運費">${r.fee ? `<b>${esc(Number(r.fee).toLocaleString())}</b>${r.unit ? `<span> / ${esc(r.unit)}</span>` : ''}${cpBtn(r.fee + (r.unit ? '/' + r.unit : ''), '運費')}` : ''}</td>
     ${ed(r, 'note', 'note')}
