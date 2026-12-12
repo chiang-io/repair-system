@@ -36,6 +36,7 @@ body{background:var(--bg);color:var(--ink);font-family:var(--f-body);font-size:1
 .wrap{max-width:1440px;margin:0 auto;display:grid;gap:16px}
 header{display:flex;flex-wrap:wrap;align-items:flex-end;justify-content:space-between;gap:12px}
 h1{font-family:var(--f-display);font-weight:700;font-size:2.1rem;letter-spacing:.02em;margin:0;line-height:1;text-wrap:balance}
+header .back{display:inline-block;color:var(--steel);font-weight:700;font-size:15px;text-decoration:none;margin-bottom:8px;padding:6px 0}
 h1 small{display:block;font-family:var(--f-mono);font-size:.72rem;font-weight:400;letter-spacing:.12em;color:var(--muted);margin-bottom:6px}
 h2{font-family:var(--f-display);font-weight:600;font-size:1.15rem;letter-spacing:.06em;text-transform:uppercase;margin:0}
 .lede{color:var(--muted);margin:0;max-width:60ch}
@@ -202,6 +203,7 @@ input[type=range]{flex:1;min-width:140px;accent-color:var(--accent)}
 <div class="wrap">
   <header>
     <div>
+      <a class="back" href="inventory/">← 回庫存查詢</a>
       <h1>貨櫃裝箱模擬</h1>
     </div>
     <p class="lede">選擇櫃型、填寫貨物清單，系統會依體積、方向限制、堆疊限制與載重上限計算擺放位置，並以 3D 顯示裝載順序。範例貨物均為虛構資料。</p>
