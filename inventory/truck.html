@@ -8,7 +8,7 @@
 <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
 <link rel="manifest" href="manifest.webmanifest">
 <title>疊車資訊整理</title>
-<meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日。可以勾選已打單、直接修改、複製到 Excel。像一張派車單或託運單的整理工具。">
+<meta name="claude:search" content="把 LINE 上的出貨叫車訊息貼進來，自動整理成表格：客戶、單號、運費、疊車日。可以勾選已打單、直接修改、複製到 Excel，登入後手機和電腦會同步。像一張派車單或託運單的整理工具。">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@400;500;700;900&display=swap" rel="stylesheet">
 <style>
@@ -43,6 +43,8 @@ button:active{transform:translateY(1px)}
 .bar h2{margin:0;font-size:20px}
 .bar .tools{display:flex;flex-wrap:wrap;gap:8px}
 .bar .tools button{min-height:40px;padding:0 14px;font-size:15px}
+.sync{font-size:14px;color:var(--mute);margin-right:auto}
+.sync.bad{color:var(--red);font-weight:700}
 .count{color:var(--mute);font-weight:500;font-size:15px;margin-left:6px}
 .scroll{overflow-x:auto}
 table{width:100%;border-collapse:collapse}
@@ -115,6 +117,7 @@ tr.done td.cust .chip{text-decoration:line-through}
 <main class="band" style="padding-top:8px"><div class="wrap">
   <div class="bar">
     <h2>派車清單<span class="count" id="cnt"></span></h2>
+    <span class="sync" id="sync"></span>
     <div class="tools">
       <button id="copy">複製到 Excel</button>
       <button id="clearDone">刪掉已打單</button>
@@ -131,6 +134,7 @@ tr.done td.cust .chip{text-decoration:line-through}
 </div></main>
 <div class="toast" id="toast"></div>
 
+<script src="config.js?v=6"></script>
 <script>
 {
 const KEY = 'truck-rows-v1';
@@ -201,9 +205,95 @@ function parseAll(text) {
 const dkey = d => { const m = String(d).match(/(\d+)\/(\d+)/); return m ? (+m[1]) * 100 + (+m[2]) : 9999; };
 const wday = d => { const m = String(d).match(/(\d+)\/(\d+)/); if (!m) return ''; const now = new Date(); let y = now.getFullYear(); if (+m[1] < now.getMonth() - 5) y++; const dt = new Date(y, +m[1] - 1, +m[2]); return isNaN(dt) ? '' : '週' + '日一二三四五六'[dt.getDay()]; };
 
+/* ---------- 同步：存在 Google 試算表的「表_疊車」（用公司密碼，和庫存查詢同一個） ---------- */
+// 每一筆用自己的「鍵」辨認；Google 給的 id 記在 sids，刪除、修改時用
+const getLS = (k, d) => { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch (e) { return d; } };
+const setLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} };
+const pass = getLS('inv-pass', null);
+const API = typeof REPORT_API === 'string' ? REPORT_API : '';
+const online = !!(API && pass);
+let sids = getLS('truck-sids', {});
+let dirty = new Set(getLS('truck-dirty', []));   // 沒存到 Google 的（沒網路時），下次同步先補送
+let dels = new Set(getLS('truck-dels', []));     // 沒刪到 Google 的（存 Google 的 id）
+const setDirty = () => { setLS('truck-dirty', [...dirty]); setLS('truck-dels', [...dels]); };
+const isSampleNo = no => /^115000000\d$/.test(String(no));
+const toServer = r => ({ 鍵: r.id, 日期: r.date, 客戶: r.cust, 單號: r.no, 批次: r.tag, 運費: r.fee, 單位: r.unit, 其他: r.note, 已打: r.done ? '1' : '' });
+const fromServer = o => ({ id: String(o['鍵'] || o.id), date: String(o['日期'] ?? ''), cust: String(o['客戶'] ?? ''), no: String(o['單號'] ?? ''), tag: String(o['批次'] ?? ''),
+  fee: String(o['運費'] ?? ''), unit: String(o['單位'] ?? ''), note: String(o['其他'] ?? ''), done: String(o['已打']) === '1' });
+async function tApi(action, extra) {
+  const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action, table: '疊車', ...extra, pass }) });
+  const j = await r.json();
+  if (!j.ok) { const e = new Error(j.error === 'badpass' ? '公司密碼不對，請回庫存查詢重新登入' : (j.error || '失敗了')); e.code = j.error; throw e; }
+  if (!Array.isArray(j.rows)) throw new Error('Google 那邊的程式太舊');
+  j.rows.forEach(x => { if (x['鍵']) sids[x['鍵']] = String(x.id); });
+  setLS('truck-sids', sids);
+  return j.rows;
+}
+// 一次只送一個，照順序；全部送完才用 Google 的最新資料更新畫面
+let queue = Promise.resolve(), pending = 0, lastList = null, syncErr = null, syncedAt = null;
+function enqueue(fn) {
+  pending++; showSync();
+  queue = queue.then(fn).then(list => { if (list) lastList = list; syncErr = null; })
+    .catch(e => { syncErr = e; })
+    .finally(() => { pending--; if (!pending) applyServer(); showSync(); });
+}
+function applyServer() {
+  if (!lastList || syncErr) return;
+  rows = lastList.map(fromServer); lastList = null; syncedAt = new Date();
+  save();
+  const a = document.activeElement;
+  if (a && a.isContentEditable && $('rows').contains(a)) return;   // 正在改字，先不要重畫
+  render();
+}
+function showSync() {
+  const el = $('sync');
+  if (!online) { el.className = 'sync bad'; el.textContent = '沒有同步：請先到庫存查詢輸入公司密碼'; return; }
+  el.className = 'sync' + (syncErr && !pending ? ' bad' : '');
+  el.textContent = pending ? '同步中…' : syncErr ? `沒存到 Google（${/fetch|network|Load failed/i.test(syncErr.message) ? '沒有網路' : syncErr.message}），有網路時會自動補存` :
+    syncedAt ? `已同步 ${syncedAt.getHours()}:${String(syncedAt.getMinutes()).padStart(2, '0')}` : '';
+}
+const sendRow = r => { const o = toServer(r); if (sids[r.id]) o.id = sids[r.id]; return tApi('tPut', { row: o }); };
+const putRow = r => {
+  if (!online) return;
+  dirty.add(r.id); setDirty();
+  enqueue(async () => { const list = await sendRow(r); dirty.delete(r.id); setDirty(); return list; });
+};
+const delRow = id => {
+  if (!online) return;
+  dirty.delete(id); setDirty();
+  enqueue(async () => {
+    const sid = sids[id]; if (!sid) return null;
+    dels.add(sid); setDirty();
+    const list = await tApi('tDel', { id: sid });
+    dels.delete(sid); delete sids[id]; setDirty(); return list;
+  });
+};
+function refresh() {
+  if (!online || pending) return;
+  enqueue(async () => {
+    for (const sid of [...dels]) { await tApi('tDel', { id: sid }); dels.delete(sid); setDirty(); }
+    for (const id of [...dirty]) { const r = rows.find(x => x.id === id); if (r) await sendRow(r); dirty.delete(id); setDirty(); }
+    const list = await tApi('tList');
+    // 第一次同步：把這台以前只存在瀏覽器裡的資料傳上去（範例資料不傳）
+    if (!getLS('truck-migrated', false)) {
+      const have = new Set(list.map(o => String(o['單號']) + '|' + String(o['批次'] ?? '')));
+      let out = list;
+      for (const r of rows) {
+        if (sids[r.id] || isSampleNo(r.no) || have.has(r.no + '|' + r.tag)) continue;
+        out = await tApi('tPut', { row: toServer(r) });
+      }
+      setLS('truck-migrated', true);
+      return out;
+    }
+    return list;
+  });
+}
+
 let rows = load();
 let isSample = false;
-if (!rows) { isSample = true; rows = parseAll('1.範例工程1150000001運費：14500/板，12/14疊，當天到。司機資料：王大明\n2.示範建設1150000002①運費：12500/貨，12/16疊，當天到。\n3.樣本鋼構1150000003運費：9800/車，12/15疊，隔天到，要吊車').ok; }
+if (rows && online && getLS('truck-migrated', false) === false) rows = rows.filter(r => !isSampleNo(r.no));
+if (!rows && !online) { isSample = true; rows = parseAll('1.範例工程1150000001運費：14500/板，12/14疊，當天到。司機資料：王大明\n2.示範建設1150000002①運費：12500/貨，12/16疊，當天到。\n3.樣本鋼構1150000003運費：9800/車，12/15疊，隔天到，要吊車').ok; }
+if (!rows) rows = [];
 
 // 複製圖示（兩張重疊的紙），複製好變成打勾
 const ICO_COPY = '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
@@ -234,7 +324,7 @@ $('go').onclick = () => {
   let add = 0, upd = 0;
   for (const n of ok) {
     const old = n.no && rows.find(r => r.no === n.no && r.tag === n.tag);
-    if (old) { Object.assign(old, { ...n, id: old.id, done: old.done }); upd++; } else { rows.push(n); add++; }
+    if (old) { Object.assign(old, { ...n, id: old.id, done: old.done }); putRow(old); upd++; } else { rows.push(n); putRow(n); add++; }
   }
   save(); render();
   $('skipBox').innerHTML = skip.length ? `<details class="raw"><summary>有 ${skip.length} 行看不出是叫車訊息，沒放進表格（點開看）</summary><pre>${esc(skip.join('\n'))}</pre></details>` : '';
@@ -244,7 +334,7 @@ $('go').onclick = () => {
 $('clr').onclick = () => { $('src').value = ''; $('src').focus(); };
 $('rows').addEventListener('change', e => {
   const id = e.target.dataset.done; if (!id) return;
-  const r = rows.find(x => x.id === id); if (r) { r.done = e.target.checked; save(); render(); }
+  const r = rows.find(x => x.id === id); if (r) { r.done = e.target.checked; save(); render(); putRow(r); }
 });
 // 複製文字：先用 clipboard，不行再用舊方法
 async function copyText(t) {
@@ -259,13 +349,13 @@ $('rows').addEventListener('click', async e => {
     return;
   }
   const id = e.target.dataset.del; if (!id) return;
-  rows = rows.filter(x => x.id !== id); save(); render(); toast('已刪除');
+  rows = rows.filter(x => x.id !== id); save(); render(); delRow(id); toast('已刪除');
 });
 $('rows').addEventListener('focusout', e => {
   const el = e.target, id = el.dataset && el.dataset.id; if (!id) return;
   const r = rows.find(x => x.id === id); if (!r) return;
   const v = el.textContent.trim(); const k = el.dataset.k;
-  if (r[k] !== v && !(k === 'date' && v === '—')) { r[k] = v; save(); if (k === 'date') render(); }
+  if (r[k] !== v && !(k === 'date' && v === '—')) { r[k] = v; save(); putRow(r); if (k === 'date') render(); }
 });
 $('rows').addEventListener('keydown', e => { if (e.key === 'Enter' && e.target.isContentEditable) { e.preventDefault(); e.target.blur(); } });
 $('copy').onclick = async () => {
@@ -274,13 +364,16 @@ $('copy').onclick = async () => {
   const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
   toast(await copyText(tsv) ? '已複製，到 Excel 按 Ctrl+V 貼上' : '這裡不能複製，請改用滑鼠選取表格');
 };
-$('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
+$('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows.filter(r => r.done).forEach(r => delRow(r.id)); rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
 let armed = 0;
 $('clearAll').onclick = e => {
   if (Date.now() - armed > 3000) { armed = Date.now(); e.target.textContent = '再按一次確定清空'; setTimeout(() => { e.target.textContent = '全部清空'; }, 3000); return; }
-  armed = 0; rows = []; isSample = false; save(); render(); e.target.textContent = '全部清空'; toast('已清空');
+  armed = 0; if (!isSample) rows.forEach(r => delRow(r.id)); rows = []; isSample = false; save(); render(); e.target.textContent = '全部清空'; toast('已清空');
 };
-render();
+render(); showSync(); refresh();
+// 回到這個畫面、或每 2 分鐘，抓一次別台的更新
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') refresh(); });
+setInterval(() => { if (document.visibilityState === 'visible') refresh(); }, 120000);
 }
 </script>
 </body>
