@@ -37,7 +37,8 @@ button{cursor:pointer}
 .wrap{max-width:760px;margin:0 auto;padding:0 16px}
 
 /* top bar */
-header{background:var(--bar);color:var(--bar-ink);padding-top:env(safe-area-inset-top,0px)}
+/* iPhone 桌面 App：最上面會被時間列蓋住、變模糊，所以標題往下多留一點空間 */
+header{background:var(--bar);color:var(--bar-ink);padding-top:calc(env(safe-area-inset-top,0px) + 14px);padding-bottom:6px}
 header .wrap{display:flex;align-items:center;gap:12px;min-height:56px}
 header h1{font-size:19px;margin:0;font-weight:700;letter-spacing:.04em}
 header .wrap{position:relative}
@@ -53,7 +54,7 @@ header .date{margin-left:auto;font-size:13px;opacity:.85;text-align:right;line-h
 header .date b{display:block;font-size:14px;opacity:1}
 
 /* sticky search area */
-.sticky{position:sticky;top:0;z-index:5;background:var(--bg);padding:12px 0 8px;border-bottom:1px solid var(--line)}
+.sticky{position:sticky;top:0;z-index:5;background:var(--bg);padding:16px 0 10px;border-bottom:1px solid var(--line)}
 .search{display:flex;gap:8px}
 .search input{flex:1;min-width:0;height:52px;border:2px solid var(--line);border-radius:12px;background:var(--surface);
   padding:0 14px;font-size:18px}
