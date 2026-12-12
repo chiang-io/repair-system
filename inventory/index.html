@@ -46,6 +46,7 @@ header .hlink:active,header .hlink[aria-expanded="true"]{background:rgba(255,255
 /* 工具選單：疊車、貨櫃、上傳都從這裡進去，只要一個書籤 */
 .menu{position:absolute;left:16px;top:calc(100% - 4px);z-index:30;background:var(--surface);color:var(--ink);border:1px solid var(--line);border-radius:12px;box-shadow:0 8px 24px rgba(0,0,0,.25);padding:6px;min-width:230px}
 .menu a{display:flex;align-items:center;gap:10px;min-height:48px;padding:6px 12px;border-radius:8px;color:var(--ink);text-decoration:none;font-size:16px;font-weight:700}
+.mcount:not(:empty){display:inline-block;min-width:18px;padding:0 5px;margin-left:6px;border-radius:9px;background:var(--bad);color:#fff;font-size:12px;line-height:18px;text-align:center;vertical-align:1px}
 .menu a small{display:block;font-size:12px;font-weight:400;color:var(--muted)}
 .menu a:active,.menu a:hover{background:var(--sunk)}
 header .date{margin-left:auto;font-size:13px;opacity:.85;text-align:right;line-height:1.3}
@@ -219,8 +220,9 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 <body>
 <header><div class="wrap">
   <h1>庫存查詢</h1>
-  <button type="button" class="hlink" id="menuBtn" aria-expanded="false" aria-controls="menu">☰ 工具</button>
+  <button type="button" class="hlink" id="menuBtn" aria-expanded="false" aria-controls="menu">☰ 工具<span class="mcount" id="menuCount"></span></button>
   <nav class="menu" id="menu" hidden>
+    <a href="#" id="menuRep" hidden>⚠️<span>抽點差異 <span class="mcount" id="repCount"></span><small>抽點時數量不對的品項</small></span></a>
     <a href="truck.html">🚚<span>疊車整理<small>LINE 叫車訊息排成表格</small></span></a>
     <a href="../">📦<span>貨櫃裝箱模擬<small>算貨櫃怎麼裝</small></span></a>
     <a href="upload.html">⬆️<span>上傳庫存報表<small>用電腦上傳 ERP 報表</small></span></a>
@@ -271,7 +273,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
       </div>
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tabSearch" aria-selected="true">查詢</button>
-        <button class="tab" role="tab" id="tabRep" aria-selected="false">抽點差異 <span id="repCount"></span></button>
+        <button class="tab" role="tab" id="tabRep" aria-selected="false" hidden>抽點差異</button>
         <button class="tab" role="tab" id="tabCount" aria-selected="false">盤點</button>
         <button class="tab" role="tab" id="tabPick" aria-selected="false">備料清單 <span id="pickCount"></span></button>
       </div>
@@ -954,8 +956,10 @@ $('pickQ').oninput = () => { clearTimeout(pickQTimer); pickQTimer = setTimeout(r
 /* ---------- 數量回報（大家共用，存在 Google 試算表） ---------- */
 function saveReports() {
   store.set('inv-reports-shared', reports);
+  // 抽點差異放在「☰ 工具」裡；有差異時工具按鈕上顯示紅色數字
   $('repCount').textContent = reports.length ? reports.length : '';
-  $('tabRep').hidden = !REPORT_API; $('tabCount').hidden = !REPORT_API;
+  $('menuCount').textContent = reports.length ? reports.length : '';
+  $('menuRep').hidden = !REPORT_API; $('tabCount').hidden = !REPORT_API;
 }
 async function repApi(body) {
   const r = await fetch(REPORT_API, { method: 'POST', body: JSON.stringify({ ...body, pass }) });
@@ -1122,7 +1126,7 @@ $('repForm').onsubmit = async e => {
       if (tab === 'search') renderSearch();
     } else {
       applyShared(await repApi({ action: 'add', report: { ...repTarget, actual: v, reason: '', note: $('repNote').value.trim(), dataDate: whDate(repTarget.wh) } }));
-      $('repDlg').close(); toast('數量不一樣，已記到「抽點差異」，大家都看得到');
+      $('repDlg').close(); toast('數量不一樣，已記到「☰ 工具 → 抽點差異」，大家都看得到');
     }
   } catch (err) {
     $('repLive').innerHTML = `<span style="color:var(--bad)">${esc(err.code ? err.message : '沒有送出：連不上網路，請有訊號時再按一次。')}</span>`;
@@ -1144,9 +1148,11 @@ function renderReports() {
   if (!index || index.data !== data) buildIndex();
   const v = $('repView');
   const status = repState.loading ? '更新中…' : repState.error ? `<span style="color:var(--bad)">${esc(repState.error)}</span>` : repState.at ? `${when(new Date(repState.at).toISOString())} 更新` : '';
-  const head = `<div class="meta" style="display:flex;gap:10px;align-items:center;flex-wrap:wrap">
-      <span style="flex:1">抽點時數量和系統不一樣的品項，處理完按 ✕ 劃掉。${status ? '・' + status : ''}</span>
-      <button class="btn ghost" id="repReload" style="padding:6px 12px">重新整理</button></div>`;
+  const head = `<div class="meta" style="display:flex;gap:10px;align-items:center">
+      <button class="btn ghost" id="repBack" style="padding:6px 12px">← 回查詢</button>
+      <b style="flex:1;font-size:17px;color:var(--ink)">抽點差異</b>
+      <button class="btn ghost" id="repReload" style="padding:6px 12px">重新整理</button></div>
+    <div class="meta">抽點時數量和系統不一樣的品項，處理完按 ✕ 劃掉。${status ? '・' + status : ''}</div>`;
   if (!reports.length) {
     v.innerHTML = head + `<div class="banner">${repState.loading && !repState.at ? '讀取中…' : '目前沒有抽點差異。查詢時想順手點數量，在那個倉的數量旁邊按「抽點」。'}</div>`;
   } else {
@@ -1174,6 +1180,7 @@ function renderReports() {
     };
   }
   $('repReload').onclick = () => loadReports(true);
+  $('repBack').onclick = () => setTab('search');
 }
 
 /* ---------- 盤點（大家共用，存在 Google 試算表） ---------- */
@@ -1458,6 +1465,7 @@ document.addEventListener('visibilitychange', () => {
 { const btn = $('menuBtn'), m = $('menu');
   const set = open => { m.hidden = !open; btn.setAttribute('aria-expanded', open); };
   btn.onclick = e => { e.stopPropagation(); set(m.hidden); };
+  $('menuRep').onclick = e => { e.preventDefault(); set(false); setTab('rep'); loadReports(true); window.scrollTo(0, 0); };
   document.addEventListener('click', e => { if (!m.hidden && !m.contains(e.target)) set(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); }); }
 $('uploadLink').textContent = new URL('upload.html', location.href).href;
