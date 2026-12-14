@@ -92,10 +92,10 @@ header a{color:var(--bar-ink);text-decoration:none;font-weight:700}
 <main class="wrap">
   <section class="step">
     <h2><span class="n">1</span>選高格的「出貨單明細一覽表」</h2>
-    <p class="muted">高格 → 出貨單明細一覽表 → 選日期 → 存成 Excel。只算專案 <b>1FA00、1FA01</b>（零件五金）的出貨單。檔案只在這台電腦上讀，不會上傳到任何地方。</p>
+    <p class="muted">高格 → 出貨單明細一覽表 → 選日期 → 存成 PDF 或 Excel。只算專案 <b>1FA00、1FA01</b>（零件五金）的出貨單。檔案只在這台電腦上讀，不會上傳到任何地方。</p>
     <div class="drop" id="drop">
       <p style="margin:0 0 10px">把檔案拖到這裡，或</p>
-      <label class="btn" style="display:inline-block">選擇檔案<input type="file" id="file" accept=".xls,.xlsx" hidden></label>
+      <label class="btn" style="display:inline-block">選擇檔案<input type="file" id="file" accept=".pdf,.xls,.xlsx" hidden></label>
     </div>
     <p class="msg" id="wtMsg"></p>
     <form class="pw" id="pwBox" hidden><input id="pwIn" type="password" placeholder="公司密碼" autocomplete="current-password"><button class="btn" type="submit">讀單重</button></form>
@@ -180,13 +180,64 @@ function parseShipments(all) {
   }
   return ships;
 }
+// 出貨單明細一覽表 PDF → 出貨單（跟 Excel 版的 parseShipments 輸出一樣）
+function parseShipPdf(pages) {
+  const ships = []; let cur = null, pend = null;
+  const num = s => +String(s).replace(/,/g, '');
+  const finish = () => { if (pend && pend.qty != null && cur) cur.lines.push({ code: pend.code, name: pend.name.map((n, k) => (k && n.sp ? ' ' : '') + n.s).join('').replace(/\s+/g, ' ').trim(), wh: pend.wh, qty: pend.qty, unit: pend.unit }); pend = null; };
+  for (const items of pages) {
+    const rows = [];
+    items.filter(i => i.str.trim()).sort((a, b) => b.y - a.y || a.x - b.x).forEach(i => {
+      const r = rows.find(r => Math.abs(r.y - i.y) < 3); if (r) r.items.push(i); else rows.push({ y: i.y, items: [i] });
+    });
+    for (const r of rows) {
+      const it = r.items.sort((a, b) => a.x - b.x), first = it[0], txt = it.map(i => i.str).join(' ');
+      if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(first.str.trim()) && first.x < 50) {         // 單頭
+        finish();
+        const pj = txt.match(/專案\s*:\s*(\S+)/), cu = txt.match(/客戶\s*:\s*(.*?)\s*業務/), no = it.find(i => /^\d{8,}$/.test(i.str.trim()));
+        cur = { date: first.str.trim().replace(/\//g, '-'), no: no ? no.str.trim() : '', cust: cu ? cu[1].replace(/\s+/g, '') : '', proj: pj ? pj[1].toUpperCase().replace(/O/g, '0') : '', lines: [] };
+        ships.push(cur); continue;
+      }
+      if (/產品編號|小\s*計|稅\s*額|頁\s*次|單據編號|期\s*間|列印日期|出貨單明細一覽表/.test(txt) && !(first.x > 55 && first.x < 120 && pend == null && /^[A-Z0-9]/.test(first.str) && !/產品編號/.test(txt))) { if (/小\s*計|稅\s*額/.test(txt)) finish(); continue; }
+      let rest = it;
+      if (first.x > 55 && first.x < 120 && /^[A-Z0-9]/.test(first.str.trim())) {          // 新的品項
+        finish();
+        const m = first.str.trim().match(/^([A-Za-z0-9][A-Za-z0-9\-\/\.]*?)(?=[(（一-鿿]|$)(.*)$/);
+        pend = { code: m ? m[1] : first.str.trim(), name: m && m[2] ? [{ s: m[2], sp: false }] : [], wh: '', qty: null, unit: '', end: first.x + (first.w || 0) };
+        rest = it.slice(1);
+      } else if (!pend) continue;
+      for (const i of rest) {
+        const s = i.str.trim();
+        if (i.x < 375) { pend.name.push({ s, sp: pend.end == null || i.x - pend.end > 2 }); pend.end = i.x + (i.w || 0); }
+        else if (i.x < 425 && /^\d{2,3}$/.test(s) && !pend.wh) pend.wh = s;
+        else if (i.x < 425) { if (!pend.wh) { pend.name.push({ s, sp: i.x - pend.end > 2 }); pend.end = i.x + (i.w || 0); } }
+        else if (i.x < 484 && /^-?[\d,]+(\.\d+)?$/.test(s) && pend.qty == null) pend.qty = num(s);
+        else if (i.x >= 484 && i.x < 520 && !pend.unit) pend.unit = s;
+      }
+      if (pend.qty != null) finish();
+    }
+  }
+  finish();
+  return ships;
+}
+async function readShipPdf(f) {
+  await loadScript(PDFJS); pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(tc.items.map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5], w: i.width }))); }
+  return parseShipPdf(pages);
+}
 async function load(f) {
   $('out').innerHTML = '<p>讀取中…</p>';
   try {
-    await loadScript(XLSX_URL);
-    const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
-    let all = []; wb.SheetNames.forEach(n => { all = all.concat(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })); });
-    const ships = parseShipments(all);
+    let ships;
+    if (/\.pdf$/i.test(f.name)) ships = await readShipPdf(f);
+    else {
+      await loadScript(XLSX_URL);
+      const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
+      let all = []; wb.SheetNames.forEach(n => { all = all.concat(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })); });
+      ships = parseShipments(all);
+    }
     if (!ships.length) { $('out').innerHTML = '<p class="msg bad">這個檔案裡找不到出貨單。請確認是高格的「出貨單明細一覽表」。</p>'; return; }
     report = { file: f.name, all: ships.length, ships: ships.filter(s => PROJECTS.includes(s.proj)) };
     render();
