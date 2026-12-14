@@ -260,8 +260,9 @@ async function load(f) {
 
 /* ---------- 計算與顯示 ---------- */
 const WD = '日一二三四五六';
-const METHODS = ['業務', '自取', '回頭車', '大榮貨運', '至豐', '生管送', '外銷'];   // 跟「五金每月出貨重量」Excel 的欄位順序一樣
-let meth = getLS('stats-method', {});   // 單號 → 出貨方式，只記在這台電腦（單號不存到 Google、也不放 GitHub）
+const METHODS = ['業務', '自取', '回頭車', '大榮貨運', '至豐', '生管送'];   // 跟「五金每月出貨重量」Excel 的欄位順序一樣（外銷另外一區）
+let meth = getLS('stats-method', {});
+Object.keys(meth).forEach(k => { if (!METHODS.includes(meth[k])) delete meth[k]; });   // 以前選的「外銷」拿掉   // 單號 → 出貨方式，只記在這台電腦（單號不存到 Google、也不放 GitHub）
 const md = d => `${d.getMonth() + 1}/${d.getDate()}`;
 function weekOf(k) {   // 一週從星期一到星期日
   const d = new Date(k + 'T00:00'); const mon = new Date(d); mon.setDate(d.getDate() - (d.getDay() + 6) % 7);
