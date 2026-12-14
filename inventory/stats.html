@@ -93,6 +93,7 @@ header a{color:var(--bar-ink);text-decoration:none;font-weight:700}
       <label class="btn" style="display:inline-block">選擇檔案<input type="file" id="file" accept=".xls,.xlsx" hidden></label>
     </div>
     <p class="msg" id="wtMsg"></p>
+    <form class="pw" id="pwBox" hidden><input id="pwIn" type="password" placeholder="公司密碼" autocomplete="current-password"><button class="btn" type="submit">讀單重</button></form>
   </section>
   <div id="out"></div>
 </main>
@@ -109,7 +110,7 @@ const setLS = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); } ca
 const fmt = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 });
 const fmtW = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 });   // 單重常常是 0.01 這種小數
 const API = typeof REPORT_API === 'string' ? REPORT_API : '';
-const pass = getLS('inv-pass', null) || getLS('inv-upload-pass', null);
+let pass = getLS('inv-pass', null) || getLS('inv-upload-pass', null);
 const PROJECTS = ['1FA00', '1FA01'];   // 零件五金買賣（貨）、零件五金買賣（工）
 const SKIP = /^(PP|LG)-/;             // 運費、滾字費、包裝費這類不是貨，不算重量
 
@@ -124,9 +125,12 @@ async function loadWeights() {
     if (pass) {
       const f = await fetchDataFile();
       if (f.file) { const d = await decryptData(f.file, pass); setWeights(d.rows); $('wtMsg').textContent = `單重來自 ${d.date} 的庫存報表（${Object.keys(wt).length} 個品項）。`; }
-    } else if (!cached) $('wtMsg').innerHTML = '<span class="msg bad">這台電腦還沒登入過庫存查詢，請先打開「庫存查詢」輸入公司密碼，單重才讀得到。</span>';
+    } else if (!cached) { $('wtMsg').innerHTML = '<span class="msg bad">這台電腦還沒登入過，請輸入公司密碼，才讀得到單重。</span>'; $('pwBox').hidden = false; }
     else $('wtMsg').textContent = `單重來自 ${cached.date} 的庫存報表。`;
-  } catch (e) { if (cached) $('wtMsg').textContent = `連不上網路，先用這台電腦上次的庫存資料（${cached.date}）。`; }
+  } catch (e) {
+    if (e.badPassword) { pass = null; $('wtMsg').innerHTML = '<span class="msg bad">密碼不對，請再輸入一次。</span>'; $('pwBox').hidden = false; return; }
+    if (cached) $('wtMsg').textContent = `連不上網路，先用這台電腦上次的庫存資料（${cached.date}）。`;
+  }
   if (API && pass) {
     try {
       const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action: 'tList', table: '單重', pass }) });
@@ -230,6 +234,7 @@ $('file').onchange = e => { const f = e.target.files[0]; if (f) load(f); e.targe
 ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
 drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+$('pwBox').onsubmit = e => { e.preventDefault(); const v = $('pwIn').value.trim(); if (!v) return; pass = v; setLS('inv-pass', v); $('pwBox').hidden = true; $('wtMsg').textContent = '讀取中…'; loadWeights(); };
 loadWeights();
 </script>
 </body>
