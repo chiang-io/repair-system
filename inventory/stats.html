@@ -111,7 +111,7 @@ const fmt = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 1 })
 const fmtW = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 });   // 單重常常是 0.01 這種小數
 const API = typeof REPORT_API === 'string' ? REPORT_API : '';
 let pass = getLS('inv-pass', null) || getLS('inv-upload-pass', null);
-const PROJECTS = ['1FA00', '1FA01'];   // 零件五金買賣（貨）、零件五金買賣（工）
+const PROJECTS = ['1FA00', '1FA01'];   // 1FA00＝實（客戶代碼 A-）、1FA01＝工（客戶代碼 B-）
 const SKIP = /^(PP|LG)-/;             // 運費、滾字費、包裝費這類不是貨，不算重量
 
 /* ---------- 單重：庫存資料 + 自己補的 ---------- */
@@ -206,7 +206,7 @@ function render() {
     <div class="pw"><button class="btn ghost" id="copyDays" type="button">複製每日合計（貼到 Excel）</button><button class="btn ghost" id="copyShips" type="button">複製每張單的重量</button><span class="muted" id="copyMsg"></span></div>
     ${keys.map(k => { const d = new Date(k + 'T00:00'); const list = days[k]; const kg = list.reduce((a, s) => a + s.kg, 0);
       return `<section class="day"><div class="dayhead"><b>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</b><span class="muted">${list.length} 張</span><span class="kg">${fmt(kg)} kg</span></div>
-      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span><span class="tag">${s.proj === '1FA01' ? '五金（工）' : '五金（貨）'}</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>
+      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span><span class="tag">${s.proj === '1FA01' ? '五金（工）' : '五金（實）'}</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>
         <table><thead><tr><th>編號</th><th>品名</th><th>倉</th><th style="text-align:right">數量</th><th style="text-align:right">單重</th><th style="text-align:right">重量</th></tr></thead><tbody>
         ${s.lines.map(l => `<tr${l.skip ? ' class="muted"' : ''}><td class="mono">${esc(l.code)}</td><td>${esc(l.name)}</td><td class="mono">${esc(l.wh)}</td><td class="num">${fmt(l.qty)} ${esc(l.unit)}</td>
           <td class="num">${l.skip ? '不算' : l.w == null ? `<input class="wtin" inputmode="decimal" data-code="${esc(l.code)}" data-name="${esc(l.name)}" placeholder="kg">` : fmtW(l.w)}</td>
