@@ -234,10 +234,9 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
 <header><div class="wrap">
   <h1>庫存查詢</h1>
   <a class="hlink wideonly" href="upload.html" id="uploadTop">⬆️ 上傳庫存報表</a>
-  <button type="button" class="hlink" id="menuBtn" aria-expanded="false" aria-controls="menu">☰ 工具<span class="mcount" id="menuCount"></span></button>
+  <button type="button" class="hlink" id="menuBtn" aria-expanded="false" aria-controls="menu">☰ 工具</button>
   <a class="hlink" href="truck.html" id="truckLink">🚚 疊車</a>
   <nav class="menu" id="menu" hidden>
-    <a href="#" id="menuRep" hidden>⚠️<span>核對差異 <span class="mcount" id="repCount"></span><small>核對時數量不對的品項</small></span></a>
     <a href="#" id="menuBig" hidden>📋<span>大盤點<small>整倉一項一項點（不常用）</small></span></a>
     <a href="stats.html">⚖️<span>五金出貨重量<small>出貨單明細算每天幾公斤</small></span></a>
     <a href="../">📦<span>貨櫃裝箱模擬<small>算貨櫃怎麼裝</small></span></a>
@@ -289,7 +288,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
       </div>
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tabSearch" aria-selected="true">查詢</button>
-        <button class="tab" role="tab" id="tabRep" aria-selected="false" hidden>核對差異</button>
+        <button class="tab" role="tab" id="tabRep" aria-selected="false" hidden>核對差異 <span id="repCount"></span></button>
         <button class="tab" role="tab" id="tabCount" aria-selected="false" hidden>大盤點</button>
         <button class="tab" role="tab" id="tabPick" aria-selected="false">備料清單 <span id="pickCount"></span></button>
       </div>
@@ -974,8 +973,7 @@ function saveReports() {
   store.set('inv-reports-shared', reports);
   // 核對差異放在「☰ 工具」裡；有差異時工具按鈕上顯示紅色數字
   $('repCount').textContent = reports.length ? reports.length : '';
-  $('menuCount').textContent = reports.length ? reports.length : '';
-  $('menuRep').hidden = !REPORT_API; $('menuBig').hidden = !REPORT_API;
+  $('tabRep').hidden = !REPORT_API; $('menuBig').hidden = !REPORT_API;
 }
 async function repApi(body) {
   const r = await fetch(REPORT_API, { method: 'POST', body: JSON.stringify({ ...body, pass }) });
@@ -1395,7 +1393,7 @@ function setTab(t) {
   [['search', 'tabSearch', 'searchView'], ['pick', 'tabPick', 'pickView'], ['rep', 'tabRep', 'repView'], ['count', 'tabCount', 'countView']].forEach(([k, b, v]) => {
     $(b).setAttribute('aria-selected', k === t); $(v).hidden = k !== t;
   });
-  $('tabRep').hidden = t !== 'rep'; $('tabCount').hidden = t !== 'count';   // 核對差異、大盤點從「工具」打開，打開時才多一個分頁
+  $('tabCount').hidden = t !== 'count';   // 大盤點從「工具」打開，打開時才多一個分頁
   $('pickAddBox').hidden = t !== 'pick' || !REPORT_API;
   t === 'pick' ? renderPick() : t === 'rep' ? renderReports() : t === 'count' ? renderCount() : renderSearch();
 }
@@ -1483,7 +1481,6 @@ document.addEventListener('visibilitychange', () => {
   const set = open => { m.hidden = !open; btn.setAttribute('aria-expanded', open); };
   btn.onclick = e => { e.stopPropagation(); set(m.hidden); };
   $('menuBig').onclick = e => { e.preventDefault(); set(false); setTab('count'); loadReports(true); window.scrollTo(0, 0); };
-  $('menuRep').onclick = e => { e.preventDefault(); set(false); setTab('rep'); loadReports(true); window.scrollTo(0, 0); };
   document.addEventListener('click', e => { if (!m.hidden && !m.contains(e.target)) set(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); }); }
 $('uploadLink').textContent = new URL('upload.html', location.href).href;
