@@ -130,6 +130,7 @@ const fmtW = n => Number(n).toLocaleString('en-US', { maximumFractionDigits: 3 }
 const API = typeof REPORT_API === 'string' ? REPORT_API : '';
 let pass = getLS('inv-pass', null) || getLS('inv-upload-pass', null);
 const PROJECTS = ['1FA00', '1FA01'];
+const LIGHT = ['1LS00', '1LS01'];       // 輕型架（1LS00＝實、1LS01＝工）
 const EXPORT = ['1ES00'];               // 外銷（1ES01 只有運費、包裝費，不算）   // 1FA00＝實（客戶代碼 A-）、1FA01＝工（客戶代碼 B-）
 const SKIP = /^(PP|LG)-/;             // 運費、滾字費、包裝費這類不是貨，不算重量
 
@@ -253,7 +254,7 @@ async function load(f) {
       ships = parseShipments(all);
     }
     if (!ships.length) { $('out').innerHTML = '<p class="msg bad">這個檔案裡找不到出貨單。請確認是高格的「出貨單明細一覽表」。</p>'; return; }
-    report = { file: f.name, all: ships.length, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)) };
+    report = { file: f.name, all: ships.length, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)), light: ships.filter(s => LIGHT.includes(s.proj)) };
     render();
   } catch (e) { console.error(e); $('out').innerHTML = `<p class="msg bad">讀取失敗：${esc(e.message)}</p>`; }
 }
@@ -281,9 +282,9 @@ const lineTable = s => `<table><thead><tr><th>編號</th><th>品名</th><th>倉<
         </tbody></table>`;
 const dateList = keys => { const out = []; if (keys.length) for (let d = new Date(keys[0] + 'T00:00'), end = new Date(keys[keys.length - 1] + 'T00:00'); d <= end; d.setDate(d.getDate() + 1)) out.push(`${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`); return out; };
 const dayLabel = k => { const d = new Date(k + 'T00:00'); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
-function exportHtml() {
-  const ships = (report.exp || []).map(calc);
-  if (!ships.length) return `<h2 style="margin:28px 0 4px">外銷（專案 ${EXPORT.join('、')}）</h2><p class="muted">這份報表沒有外銷的出貨單。</p>`;
+function groupHtml(list0, name, projs, tagOf, color) {
+  const ships = (list0 || []).map(calc);
+  if (!ships.length) return `<h2 style="margin:28px 0 4px">${name}（專案 ${projs.join('、')}）</h2><p class="muted">這份報表沒有${name}的出貨單。</p>`;
   const days = {}; ships.forEach(s => (days[s.date] = days[s.date] || []).push(s));
   const keys = Object.keys(days).sort(), total = ships.reduce((a, s) => a + s.kg, 0);
   let rows = '', wk = null, wl = [];
@@ -291,10 +292,10 @@ function exportHtml() {
   dateList(keys).forEach(k => { const w = weekOf(k).key; if (wk && w !== wk) flush(); wk = w; const list = days[k] || []; wl = wl.concat(list);
     rows += `<tr><td>${dayLabel(k)}</td><td>${list.length ? list.length + ' 張' : ''}</td><td class="sub">${list.length ? fmt(list.reduce((a, s) => a + s.kg, 0)) : ''}</td></tr>`; });
   flush();
-  return `<h2 style="margin:28px 0 4px">外銷（專案 ${EXPORT.join('、')}）　<span class="kg" style="color:var(--steel)">${fmt(total)} kg</span></h2>
+  return `<h2 style="margin:28px 0 4px">${name}（專案 ${projs.join('、')}）　<span class="kg" style="color:var(--steel)">${fmt(total)} kg</span></h2>
     <div class="sumtbl"><table style="min-width:0"><thead><tr><th>日期</th><th>張數</th><th>重量</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${keys.map(k => { const list = days[k]; return `<section class="day"><div class="dayhead"><b>${dayLabel(k)}</b><span class="muted">${list.length} 張</span><span class="kg">${fmt(list.reduce((a, s) => a + s.kg, 0))} kg</span></div>
-      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span><span class="tag" style="background:var(--good)">外銷</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
+      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span><span class="tag" style="background:${color}">${tagOf(s)}</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
 }
 function render() {
   const ships = report.ships.map(calc);
@@ -304,7 +305,8 @@ function render() {
     if (!g || g.key !== w.key) weeks.push(g = { ...w, keys: [], kg: 0, n: 0 });
     g.keys.push(k); days[k].forEach(s => { g.kg += s.kg; g.n++; }); });
   const total = ships.reduce((a, s) => a + s.kg, 0), exps = (report.exp || []).map(calc), expKg = exps.reduce((a, s) => a + s.kg, 0);
-  const missN = ships.concat(exps).reduce((a, s) => a + s.miss, 0);
+  const lights = (report.light || []).map(calc), lightKg = lights.reduce((a, s) => a + s.kg, 0);
+  const missN = ships.concat(exps, lights).reduce((a, s) => a + s.miss, 0);
   const unsetN = ships.filter(s => !meth[s.no]).length;
   const byM = list => { const o = {}; list.forEach(s => { const m = meth[s.no] || ''; o[m] = (o[m] || 0) + s.kg; }); return o; };
   // 每天一列（報表第一天到最後一天，沒出貨的日子也列，貼到 Excel 才對得上）
@@ -318,7 +320,7 @@ function render() {
     tblRows += `<tr><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</td>${METHODS.map(m => `<td>${o[m] ? fmt(o[m]) : ''}</td>`).join('')}<td class="sub">${sum ? fmt(sum) : ''}</td><td class="unset">${o[''] ? fmt(o['']) : ''}</td></tr>`; });
   flushWk();
   $('out').innerHTML = `
-    <p class="msg good">✓ ${esc(report.file)}：共 ${report.all} 張出貨單，其中五金（${PROJECTS.join('、')}）<b>${ships.length}</b> 張、外銷（${EXPORT.join('、')}）<b>${exps.length}</b> 張。</p>
+    <p class="msg good">✓ ${esc(report.file)}：共 ${report.all} 張出貨單，其中五金（${PROJECTS.join('、')}）<b>${ships.length}</b> 張、輕型架（${LIGHT.join('、')}）<b>${lights.length}</b> 張、外銷（${EXPORT.join('、')}）<b>${exps.length}</b> 張。</p>
     ${missN ? `<p class="msg bad">有 ${missN} 個品項找不到單重（庫存報表裡沒有），重量是紅字的單子不完整。點開那張單，在紅框裡填單重（kg），之後就會記住。</p>` : ''}
     <h2 style="margin:18px 0 4px">每日統整（依出貨方式）</h2>
     ${unsetN ? `<p class="msg" style="color:var(--warn)">還有 <b>${unsetN}</b> 張沒選出貨方式，先算在最右邊的「未選」。在下面每張單點出貨方式就好，這台電腦會記住。</p>` : '<p class="msg good">✓ 每張單都選好出貨方式了。</p>'}
@@ -328,9 +330,10 @@ function render() {
       ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}${meth[s.no] ? '' : ' nometh'}"><summary><span class="mono">${esc(s.no)}</span><span class="tag">${s.proj === '1FA01' ? '五金（工）' : '五金（實）'}</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span><span class="mchips">${METHODS.map(m => `<button type="button" class="mchip${meth[s.no] === m ? ' on' : ''}" data-no="${esc(s.no)}" data-m="${m}">${m}</button>`).join('')}</span></summary>
         ${lineTable(s)}</details>`).join('')}</section>`; }).join('')
       + `<div class="week"><b>這週合計</b><span class="muted">${w.label}・${w.n} 張</span><span class="kg">${fmt(w.kg)} kg</span></div>`).join('')}
-    ${exportHtml()}`;
+    ${groupHtml(report.light, '輕型架', LIGHT, s => s.proj === '1LS01' ? '輕型架（工）' : '輕型架（實）', 'var(--warn)')}
+    ${groupHtml(report.exp, '外銷', EXPORT, () => '外銷', 'var(--good)')}`;
   $('sumbar').hidden = false;
-  $('sumbar').innerHTML = `<span>五金合計 <b>${fmt(total)} kg</b></span>${exps.length ? `<span>外銷合計 <b>${fmt(expKg)} kg</b></span>` : ''}<span class="muted">${keys.length} 天、${ships.length} 張${missN ? `，<span style="color:var(--bad)">${missN} 個品項缺單重</span>` : ''}</span>`;
+  $('sumbar').innerHTML = `<span>五金合計 <b>${fmt(total)} kg</b></span>${lights.length ? `<span>輕型架合計 <b>${fmt(lightKg)} kg</b></span>` : ''}${exps.length ? `<span>外銷合計 <b>${fmt(expKg)} kg</b></span>` : ''}<span class="muted">${keys.length} 天、${ships.length} 張${missN ? `，<span style="color:var(--bad)">${missN} 個品項缺單重</span>` : ''}</span>`;
   document.querySelectorAll('.mchip').forEach(b => b.onclick = e => {
     e.preventDefault(); e.stopPropagation();
     const no = b.dataset.no; if (meth[no] === b.dataset.m) delete meth[no]; else meth[no] = b.dataset.m;
