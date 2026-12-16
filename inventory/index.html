@@ -168,6 +168,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .pprog{height:6px;border-radius:99px;background:var(--sunk);overflow:hidden;margin:4px 0 2px;max-width:220px}
 .pprog i{display:block;height:100%;background:var(--good)}
 .cntnote{font-size:13px;color:var(--steel);margin:-2px 0 4px 36px}
+.cntnote .cntdiff{color:var(--bad)}
 .oknote{font-size:13px;color:var(--good);margin:-2px 0 4px 36px}
 .crow{cursor:pointer;flex-wrap:wrap}
 .crow .cok{flex-basis:100%;display:flex;justify-content:flex-end;font-size:13px;color:var(--good);margin-top:2px}
@@ -237,6 +238,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   <a class="hlink" href="truck.html" id="truckLink">🚚 疊車</a>
   <nav class="menu" id="menu" hidden>
     <a href="#" id="menuRep" hidden>⚠️<span>核對差異 <span class="mcount" id="repCount"></span><small>核對時數量不對的品項</small></span></a>
+    <a href="#" id="menuBig" hidden>📋<span>大盤點<small>整倉一項一項點（不常用）</small></span></a>
     <a href="stats.html">⚖️<span>五金出貨重量<small>出貨單明細算每天幾公斤</small></span></a>
     <a href="../">📦<span>貨櫃裝箱模擬<small>算貨櫃怎麼裝</small></span></a>
     <a href="upload.html" class="narrowonly">⬆️<span>上傳庫存報表<small>用電腦上傳 ERP 報表</small></span></a>
@@ -288,7 +290,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
       <div class="tabs" role="tablist">
         <button class="tab" role="tab" id="tabSearch" aria-selected="true">查詢</button>
         <button class="tab" role="tab" id="tabRep" aria-selected="false" hidden>核對差異</button>
-        <button class="tab" role="tab" id="tabCount" aria-selected="false">盤點</button>
+        <button class="tab" role="tab" id="tabCount" aria-selected="false" hidden>大盤點</button>
         <button class="tab" role="tab" id="tabPick" aria-selected="false">備料清單 <span id="pickCount"></span></button>
       </div>
       <div id="pickAddBox" hidden>
@@ -565,7 +567,7 @@ function cardHtml(g, sel, tokens) {
         <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}${(n => n ? `<div class="prepn">已備 ${fmt(n)}</div>` : '')(preparedTotal(g.code, s.wh))}</div>
         <div class="qty ${s.qty < 0 ? 'neg' : s.qty === 0 ? 'zero' : ''}">${fmt(s.qty)}<small>支/個</small></div>
         ${REPORT_API ? `<button class="rep pin ${pinOf(g.code, s.wh) ? 'on' : ''}" data-pin="${esc(g.code)}" data-wh="${esc(s.wh)}" aria-label="${pinOf(g.code, s.wh) ? '取消待點' : '加到待點'}">📌</button><button class="rep" data-rep="${esc(g.code)}" data-wh="${esc(s.wh)}">核對</button>` : ''}
-      </div>${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : ''}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
+      </div>${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
       ${neg ? '<div class="negnote">帳上是負數，實際數量請以現場為準。</div>' : ''}
       <div class="srow">
         <span class="wt">${g.wt != null ? `單重 ${fmt(g.wt)} kg` : ''}${openPicks(g.code).length ? `<div class="picknote">備料中：${openPicks(g.code).map(p => `${esc(p.customer || '未填客戶')} ${fmt(p.qty)}`).join('、')}</div>` : ''}</span>
@@ -973,7 +975,7 @@ function saveReports() {
   // 核對差異放在「☰ 工具」裡；有差異時工具按鈕上顯示紅色數字
   $('repCount').textContent = reports.length ? reports.length : '';
   $('menuCount').textContent = reports.length ? reports.length : '';
-  $('menuRep').hidden = !REPORT_API; $('tabCount').hidden = !REPORT_API;
+  $('menuRep').hidden = !REPORT_API; $('menuBig').hidden = !REPORT_API;
 }
 async function repApi(body) {
   const r = await fetch(REPORT_API, { method: 'POST', body: JSON.stringify({ ...body, pass }) });
@@ -1393,6 +1395,7 @@ function setTab(t) {
   [['search', 'tabSearch', 'searchView'], ['pick', 'tabPick', 'pickView'], ['rep', 'tabRep', 'repView'], ['count', 'tabCount', 'countView']].forEach(([k, b, v]) => {
     $(b).setAttribute('aria-selected', k === t); $(v).hidden = k !== t;
   });
+  $('tabRep').hidden = t !== 'rep'; $('tabCount').hidden = t !== 'count';   // 核對差異、大盤點從「工具」打開，打開時才多一個分頁
   $('pickAddBox').hidden = t !== 'pick' || !REPORT_API;
   t === 'pick' ? renderPick() : t === 'rep' ? renderReports() : t === 'count' ? renderCount() : renderSearch();
 }
@@ -1479,6 +1482,7 @@ document.addEventListener('visibilitychange', () => {
 { const btn = $('menuBtn'), m = $('menu');
   const set = open => { m.hidden = !open; btn.setAttribute('aria-expanded', open); };
   btn.onclick = e => { e.stopPropagation(); set(m.hidden); };
+  $('menuBig').onclick = e => { e.preventDefault(); set(false); setTab('count'); loadReports(true); window.scrollTo(0, 0); };
   $('menuRep').onclick = e => { e.preventDefault(); set(false); setTab('rep'); loadReports(true); window.scrollTo(0, 0); };
   document.addEventListener('click', e => { if (!m.hidden && !m.contains(e.target)) set(false); });
   document.addEventListener('keydown', e => { if (e.key === 'Escape') set(false); }); }
