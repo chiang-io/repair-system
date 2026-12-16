@@ -175,6 +175,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .crow .cok{gap:8px;align-items:center}
 .crow .cok button.unpin{border-color:var(--line);color:var(--muted)}
 .crow .cok button{border:1.5px solid var(--good);background:transparent;color:var(--good);border-radius:8px;padding:3px 10px;font-size:13px}
+.calcin input.calcon{outline:3px solid var(--accent);outline-offset:1px}
 .calcin{position:relative}
 .calcin .eq{position:absolute;right:12px;top:50%;transform:translateY(-50%);color:var(--steel);font-weight:700;font-size:16px;pointer-events:none}
 .calc{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin-top:8px}
@@ -394,8 +395,11 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <h3 id="repName"></h3>
     <div class="mono" style="color:var(--steel);font-size:14px" id="repCode"></div>
     <div class="sys" id="repSys"></div>
-    <label class="f" for="repQty">現場實際數量</label>
+    <label class="f" for="repQty">地上（架上、地上點到的）</label>
     <div class="calcin"><input id="repQty" type="text" inputmode="decimal" autocomplete="off" required placeholder="點到幾個？（可打 12x50+8）"><span class="eq" id="repQtyEq"></span></div>
+    <label class="f" for="repPrep">已備貨（為出貨先備好、放旁邊的）</label>
+    <div class="calcin"><input id="repPrep" type="text" inputmode="decimal" autocomplete="off" placeholder="沒有就空著"><span class="eq" id="repPrepEq"></span></div>
+    <div class="meta" id="repPrepHint" style="margin:4px 0 0"></div>
     <div class="live" id="repLive"></div>
     <button type="button" class="btn ghost calctog" id="repCalcToggle" style="margin-top:8px;padding:6px 12px">🧮 計算機</button>
     <div class="calc" id="repCalc" hidden>
@@ -1104,31 +1108,46 @@ function openReport(code, wh) {
   $('repName').textContent = g.name;
   $('repCode').textContent = `${code}　${wh} ${whLabel(wh)}`;
   $('repSys').innerHTML = `系統數量：<b>${fmt(st.qty)}</b>　<span style="color:var(--muted);font-size:13px">（${esc(whDate(wh))} 報表）</span>`;
-  $('repQty').value = ''; $('repNote').value = ''; $('repLive').textContent = ''; $('repQtyEq').textContent = '';
+  const auto = preparedTotal(code, wh), noWh = preparedNoWh(code);
+  $('repQty').value = ''; $('repNote').value = ''; $('repLive').textContent = ''; $('repQtyEq').textContent = ''; $('repPrepEq').textContent = '';
+  $('repPrep').value = auto || '';   // 備料清單裡這個倉還沒出貨的，自動帶入
+  $('repPrepHint').textContent = (auto ? `備料清單裡 ${wh} 備好 ${fmt(auto)}（還沒出貨），已自動帶入（可以改）。` : '') + (noWh ? `另有 ${fmt(noWh)} 支沒選倉，沒有算進來。` : '');
+  repField = 'repQty'; repLive();
   $('repDlg').showModal();
   $('repQty').focus();   // 在點擊當下就聚焦，iPhone 才會直接跳出鍵盤
 }
-function repLive() {
-  const raw = $('repQty').value, v = calcVal(raw);
-  $('repQtyEq').textContent = isExpr(raw) && !isNaN(v) ? `＝ ${fmt(v)}` : '';
-  $('repLive').innerHTML = isNaN(v) || !repTarget ? (raw.trim() && repTarget ? '<span style="color:var(--bad)">算式看不懂，請檢查</span>' : '') : `和系統相比：${diffHtml({ actual: v, sys: repTarget.sys })}`;
+let repField = 'repQty';   // 計算機輸入到哪一格（最後點的那格）
+function repTotal() {
+  const a = $('repQty').value, b = $('repPrep').value;
+  const fl = calcVal(a), pr = b.trim() ? calcVal(b) : 0;
+  return { fl, pr, v: isNaN(fl) || isNaN(pr) ? NaN : fl + pr, raw: a };
 }
-$('repQty').oninput = repLive;
+function repLive() {
+  const { fl, pr, v, raw } = repTotal();
+  [['repQty', 'repQtyEq'], ['repPrep', 'repPrepEq']].forEach(([i, e]) => { const r = $(i).value, x = calcVal(r); $(e).textContent = isExpr(r) && !isNaN(x) ? `＝ ${fmt(x)}` : ''; });
+  ['repQty', 'repPrep'].forEach(i => $(i).classList.toggle('calcon', !$('repCalc').hidden && i === repField));
+  if (!repTarget || !raw.trim()) { $('repLive').textContent = ''; return; }
+  $('repLive').innerHTML = isNaN(v) ? '<span style="color:var(--bad)">算式看不懂，請檢查</span>'
+    : `${pr ? `合計 地上 ${fmt(fl)} ＋ 已備 ${fmt(pr)} ＝ <b>${fmt(v)}</b>，` : ''}和系統相比：${diffHtml({ actual: v, sys: repTarget.sys })}`;
+}
+$('repQty').oninput = $('repPrep').oninput = repLive;
+['repQty', 'repPrep'].forEach(i => $(i).addEventListener('focus', () => { repField = i; repLive(); }));
 $('repCalc').querySelectorAll('[data-k]').forEach(b => b.onclick = () => {
-  const f = $('repQty'), k = b.dataset.k;
+  const f = $(repField), k = b.dataset.k;
   if (k === 'C') f.value = '';
   else if (k === 'back') f.value = f.value.slice(0, -1);
   else if (k === '=') { const v = calcVal(f.value); if (!isNaN(v)) f.value = v; }
   else f.value += ({ '*': '×', '/': '÷', '-': '−' })[k] || k;
   repLive();
 });
-$('repCalcToggle').onclick = () => setCalc($('repCalc').hidden);
+$('repCalcToggle').onclick = () => { setCalc($('repCalc').hidden); repLive(); };
 $('repCancel').onclick = () => $('repDlg').close();
 $('repForm').onsubmit = async e => {
   e.preventDefault();
-  const v = calcVal($('repQty').value);
+  const { fl, pr, v } = repTotal();
   if (isNaN(v) || !repTarget) { $('repQty').focus(); return; }
-  $('repQty').value = v; $('repQtyEq').textContent = '';
+  $('repQty').value = fl; $('repPrep').value = pr || ''; $('repQtyEq').textContent = $('repPrepEq').textContent = '';
+  const note = [pr ? `地上 ${fl}、已備 ${pr}` : '', $('repNote').value.trim()].filter(Boolean).join('；');
   if (repSending) return;
   repSending = true;
   const btn = $('repForm').querySelector('[type=submit]'); btn.disabled = true; btn.textContent = '送出中…';
@@ -1139,8 +1158,8 @@ $('repForm').onsubmit = async e => {
       $('repDlg').close(); toast('✓ 數量正確，已記錄核對正確');
       if (tab === 'search') renderSearch();
     } else {
-      applyShared(await repApi({ action: 'add', report: { ...repTarget, actual: v, reason: '', note: $('repNote').value.trim(), dataDate: whDate(repTarget.wh) } }));
-      $('repDlg').close(); toast('數量不一樣，已記到「☰ 工具 → 核對差異」，大家都看得到');
+      applyShared(await repApi({ action: 'add', report: { ...repTarget, actual: v, reason: '', note, dataDate: whDate(repTarget.wh) } }));
+      $('repDlg').close(); toast('數量不一樣，已記到「核對差異」，大家都看得到');
     }
   } catch (err) {
     $('repLive').innerHTML = `<span style="color:var(--bad)">${esc(err.code ? err.message : '沒有送出：連不上網路，請有訊號時再按一次。')}</span>`;
@@ -1308,7 +1327,7 @@ function setCalc(open) {
   // 盤點和核對共用同一個「計算機開／關」設定
   $('calc').hidden = $('repCalc').hidden = !open;
   $('calcToggle').textContent = $('repCalcToggle').textContent = open ? '🧮 收起計算機' : '🧮 計算機';
-  ['cdQty', 'cdPrep', 'repQty'].forEach(id => $(id).setAttribute('inputmode', open ? 'none' : 'decimal'));
+  ['cdQty', 'cdPrep', 'repQty', 'repPrep'].forEach(id => $(id).setAttribute('inputmode', open ? 'none' : 'decimal'));
   store.set('inv-calc', open);
   if (open && document.activeElement && document.activeElement.blur) document.activeElement.blur();
 }
