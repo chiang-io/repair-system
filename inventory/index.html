@@ -187,7 +187,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .ship{margin:6px 0 4px;padding:8px 10px;border-radius:10px;background:var(--hl);font-size:14px}
 .ship .t{font-weight:700;margin-bottom:2px}.ship .t small{font-weight:400;color:var(--muted);font-size:12px}
 .ship .r{display:flex;gap:10px;padding:2px 0;align-items:baseline}.ship .r .d{color:var(--muted);min-width:42px}
-.ship .r .c{flex:1;word-break:break-word}.ship .r .d small{display:block;font-size:11px;line-height:1.1}.ship .r .q{font-weight:700}
+.ship .r .c{flex:1;word-break:break-word}.ship .r .q{font-weight:700}
 .ship em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 4px;margin-left:6px;color:var(--steel)}
 .ship summary{color:var(--steel);font-size:13px;padding:4px 0;cursor:pointer}
 .ship .amb{font-size:12px;color:var(--muted);margin-top:2px}
@@ -488,8 +488,8 @@ function orderHtml(code) {
   const groups = [...by.values()];
   const SHOW = 6;
   // 客戶名稱已經寫了（租）就不用再標
-  // 跟原本一樣日期在最前面；好幾天的只寫最早那天，後面加「等○天」
-  const row = g => `<div class="r"><span class="d mono">${esc(md(g.dates[0]))}${g.dates.length > 1 ? `<small>等${g.dates.length}天</small>` : ''}</span><span class="c">${esc(g.cust)}${g.type && !/[租買]/.test(g.cust) ? `<em>${g.type === '租賃' ? '租' : '買'}</em>` : ''}</span><span class="q">${fmt(g.qty)}</span></div>`;
+  // 跟原本一樣日期在最前面；同一家有好幾天的，寫最早那天
+  const row = g => `<div class="r"><span class="d mono">${esc(md(g.dates[0]))}</span><span class="c">${esc(g.cust)}${g.type && !/[租買]/.test(g.cust) ? `<em>${g.type === '租賃' ? '租' : '買'}</em>` : ''}</span><span class="q">${fmt(g.qty)}</span></div>`;
   return `<div class="ship"><div class="t">🚚 要出貨<small>（受訂未出，${esc(md(orderIdx.date))} 報表）</small></div>
     ${groups.slice(0, SHOW).map(row).join('')}
     ${groups.length > SHOW ? `<details><summary>還有 ${groups.length - SHOW} 家</summary>${groups.slice(SHOW).map(row).join('')}</details>` : ''}
