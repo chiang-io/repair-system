@@ -111,6 +111,22 @@ footer{color:var(--muted);font-size:13px;padding:10px 0 40px}
     <div class="msg" id="pwMsg"></div>
   </section>
 
+  <section class="step" id="ordBox">
+    <h2>受訂未出（手機上看哪家要出貨）</h2>
+    <p class="muted">把 ERP 的「客戶受訂未出表」存成 PDF 上傳。手機查詢時，品項下面會列出哪幾家要出貨（出貨日、客戶、數量）。客戶名稱只存在公司的 Google 試算表，不會放到網站上。每次上傳會整份換掉舊的。</p>
+    <p class="muted" id="ordNow"></p>
+    <div class="drop" id="ordDrop">
+      <p>把 <b>PDF</b> 拖到這裡，或</p>
+      <button class="btn" id="ordPick" type="button">選擇檔案</button>
+      <input type="file" id="ordFile" accept=".pdf,application/pdf" hidden>
+    </div>
+    <div id="ordResult"></div>
+    <div id="ordUpBox" hidden style="margin-top:12px">
+      <button class="btn primary" id="ordUp" type="button" style="font-size:18px;padding:12px 28px">上傳受訂未出</button>
+      <div class="msg" id="ordMsg"></div>
+    </div>
+  </section>
+
   <section class="step" id="finBox">
     <h2>結束盤點</h2>
     <p class="muted">盤點完、ERP 也調整好之後，在這裡結束。結束後紀錄會留在 Google 試算表的「盤點」工作表，手機上的盤點清空，下次從頭開始。（手機上沒有這個按鈕，避免誤按。）</p>
@@ -123,7 +139,7 @@ footer{color:var(--muted);font-size:13px;padding:10px 0 40px}
   </footer>
 </main>
 
-<script src="common.js?v=6"></script>
+<script src="common.js?v=7"></script>
 <script src="config.js?v=6"></script>
 <script>
 'use strict';
@@ -255,6 +271,76 @@ async function load(f) {
     $('result').innerHTML = `<p class="msg bad">讀取失敗：${esc(err.message)}</p>`;
   }
 }
+
+/* 受訂未出：存在 Google 試算表「表_受訂」（切成小段），不放 GitHub */
+let ordParsed = null;
+const md = d => { const [, m, dd] = String(d).split('-'); return `${+m}/${+dd}`; };
+async function ordStatus() {
+  if (!REPORT_API) { $('ordBox').hidden = true; return; }
+  if (!($('pw1').value || store.get('inv-upload-pass', ''))) { $('ordNow').textContent = ''; return; }
+  try {
+    const cur = unpackOrders((await sharedApi({ action: 'tList', table: '受訂' })).rows);
+    $('ordNow').textContent = cur ? `目前手機上的受訂未出：${cur.date} 報表（${cur.orders.length} 筆出貨日）` : '目前還沒有上傳過受訂未出。';
+  } catch (e) { $('ordNow').textContent = ''; }
+}
+ordStatus();
+async function ordLoad(f) {
+  $('ordResult').innerHTML = '<p>讀取中…</p>'; $('ordUpBox').hidden = true; ordParsed = null;
+  try {
+    if (!/\.pdf$/i.test(f.name)) throw new Error('請選 PDF 檔');
+    const r = await readOrderPdf(new Uint8Array(await f.arrayBuffer()));
+    if (!r.orders.length) { $('ordResult').innerHTML = '<p class="msg bad">這個檔案裡找不到訂單。請確認是「客戶受訂未出表」。</p>'; return; }
+    ordParsed = r;
+    const lines = r.orders.reduce((a, o) => a + o.lines.length, 0), custs = new Set(r.orders.map(o => o.cust)).size;
+    // 用網站上的庫存對品名，列出對不到的（運費這類本來就沒有）
+    let miss = '';
+    try {
+      const pw = $('pw1').value || store.get('inv-upload-pass', '');
+      const site = await siteInfo();
+      if (pw && site && !site.error) {
+        const inv = await decryptData(site, pw);
+        const names = [...new Set(r.orders.flatMap(o => o.lines.map(l => l.name)))];
+        const m = matchOrderNames(names, inv.rows), none = names.filter(n => !m.get(n).length);
+        miss = `<p class="muted">品名對到庫存的有 <b>${names.length - none.length}</b> 種${none.length ? `；對不到 ${none.length} 種（不在 ${KEEP_WH.join('、')} 倉、或是運費這類，手機上不會顯示）：${none.map(esc).join('、')}` : ''}</p>`;
+      }
+    } catch (e) { /* 對不到也可以上傳 */ }
+    $('ordResult').innerHTML = `<p class="msg good" style="margin-top:12px">✓ 讀到 <b>${r.orders.length}</b> 筆出貨日、<b>${custs}</b> 家客戶、<b>${lines}</b> 個品項，報表日期 <b>${esc(r.date || '（看不出來）')}</b>　<span class="muted">${esc(f.name)}</span></p>${miss}`;
+    $('ordUpBox').hidden = false; $('ordMsg').textContent = '';
+  } catch (err) {
+    console.error(err);
+    $('ordResult').innerHTML = `<p class="msg bad">讀取失敗：${esc(err.message)}</p>`;
+  }
+}
+$('ordPick').onclick = () => $('ordFile').click();
+$('ordFile').onchange = e => { const f = e.target.files[0]; if (f) ordLoad(f); e.target.value = ''; };
+{ const d = $('ordDrop');
+  d.ondragover = e => { e.preventDefault(); d.classList.add('over'); };
+  d.ondragleave = () => d.classList.remove('over');
+  d.ondrop = e => { e.preventDefault(); d.classList.remove('over'); const f = e.dataTransfer.files[0]; if (f) ordLoad(f); }; }
+$('ordUp').onclick = async () => {
+  if (!ordParsed) return;
+  const btn = $('ordUp'), m = $('ordMsg'); btn.disabled = true; m.className = 'msg';
+  try {
+    const parts = packOrders(ordParsed), batch = String(Date.now());
+    let rows = [];
+    for (let i = 0; i < parts.length; i++) {
+      m.textContent = `上傳中…（${i + 1}/${parts.length}）`;
+      const row = { 批: batch, 序: i, 共: parts.length, 報表日: ordParsed.date };
+      parts[i].forEach((c, k) => { row['c' + k] = c; });
+      rows = (await sharedApi({ action: 'tPut', table: '受訂', row })).rows;
+    }
+    const back = unpackOrders(rows);
+    if (!back || back.batch !== batch || back.orders.length !== ordParsed.orders.length) throw new Error('Google 那邊存的不完整，請再上傳一次');
+    m.textContent = '清掉舊的…';
+    for (const r of rows.filter(r => String(r['批']) !== batch)) await sharedApi({ action: 'tDel', table: '受訂', id: r.id });
+    if ($('pw1').value) store.set('inv-upload-pass', $('pw1').value);
+    m.innerHTML = `✓ <b>上傳完成</b>：${esc(ordParsed.date)} 的受訂未出。大家的手機重新打開就會看到。`; m.className = 'msg good';
+    ordStatus();
+  } catch (err) {
+    console.error(err);
+    m.textContent = '沒有上傳：' + (err.message === 'Failed to fetch' ? '連不上 Google，請檢查網路' : err.message); m.className = 'msg bad';
+  } finally { btn.disabled = false; }
+};
 
 /* 2. 密碼（記在這台電腦） */
 const saved = store.get('inv-upload-pass', '');

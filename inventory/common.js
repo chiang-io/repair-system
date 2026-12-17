@@ -208,3 +208,92 @@ async function putDataFile(file, pass) {
   if (!j.saved) throw new Error('Google 那邊沒有存起來，請再試一次');
   return j;
 }
+
+/* ---------- 受訂未出（客戶受訂未出表）---------- */
+// 報表沒有產品編號、也沒有倉別，所以用「品名」去對庫存的品名規格。
+// 客戶名稱只存在 Google 試算表「表_受訂」（用公司密碼存取），不會放進 GitHub。
+function parseOrderPdf(pages) {
+  const orders = []; let cur = null, started = false, printDate = '';
+  for (const items of pages) {
+    const rows = [];
+    items.filter(i => i.str.trim()).sort((a, b) => b.y - a.y || a.x - b.x)
+      .forEach(i => { const r = rows.find(r => Math.abs(r.y - i.y) <= 3); if (r) r.items.push(i); else rows.push({ y: i.y, items: [i] }); });
+    rows.sort((a, b) => b.y - a.y);
+    for (const r of rows) {
+      const its = r.items.sort((a, b) => a.x - b.x), txt = its.map(i => i.str.trim()).join(' ');
+      const pd = txt.match(/列印日期\s*:?\s*(\d{4})\/(\d{1,2})\/(\d{1,2})/);
+      if (pd) printDate = `${pd[1]}-${pd[2].padStart(2, '0')}-${pd[3].padStart(2, '0')}`;
+      if (/出貨日/.test(txt) && /品名/.test(txt)) { started = true; continue; }
+      if (!started) continue;
+      let date = null, no = '', cust = '', name = [], qty = null, rem = '', prevEnd = null;
+      for (const i of its) {
+        const s = i.str.trim();
+        if (i.x < 60 && /^\d{4}\/\d{1,2}\/\d{1,2}$/.test(s)) { const [y, m, d] = s.split('/'); date = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`; }
+        else if (i.x >= 60 && i.x < 140) no += s;
+        else if (i.x >= 140 && i.x < 215) cust += s;
+        else if (i.x >= 215 && i.x < 420) { name.push((prevEnd != null && i.x - prevEnd > 2 ? ' ' : '') + s); prevEnd = i.x + i.w; }
+        else if (i.x >= 420 && i.x < 480 && /^-?[\d,]+(\.\d+)?$/.test(s)) qty = +s.replace(/,/g, '');
+        else if (i.x >= 590) rem += s;
+      }
+      // 同一張訂單裡不同出貨日的品項：那一行沒有單號、客戶，沿用上一行的客戶
+      if (date) { const same = !no && !cust.trim() && cur; cur = { date, cust: same ? cur.cust : cust.trim(), type: same ? cur.type : '', lines: [] }; orders.push(cur); }
+      if (!cur) continue;
+      if (rem && !cur.type) cur.type = /租/.test(rem) ? '租賃' : /買賣/.test(rem) ? '買賣' : '';
+      const nm = name.join('').replace(/\s+/g, ' ').trim();
+      if (nm && qty != null) cur.lines.push({ name: nm, qty });
+    }
+  }
+  return { orders, date: printDate };
+}
+async function readOrderPdf(buf) {
+  await loadScript(PDFJS);
+  pdfjsLib.GlobalWorkerOptions.workerSrc = PDFJS_WORKER;
+  const doc = await pdfjsLib.getDocument({ data: buf }).promise;
+  const pages = [];
+  for (let p = 1; p <= doc.numPages; p++) {
+    const tc = await (await doc.getPage(p)).getTextContent();
+    pages.push(tc.items.map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5], w: i.width })));
+  }
+  return parseOrderPdf(pages);
+}
+// 品名 → 可能的產品編號（完全一樣優先；否則一邊是另一邊的開頭，例如庫存多了「熱浸」）
+const normName = s => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+function matchOrderNames(names, rows) {
+  const byName = new Map();
+  rows.forEach(r => { const k = normName(r[2]); if (!byName.has(k)) byName.set(k, new Set()); byName.get(k).add(r[1]); });
+  const out = new Map();
+  names.forEach(n => {
+    const k = normName(n);
+    if (byName.has(k)) { out.set(n, [...byName.get(k)]); return; }
+    const c = new Set();
+    if (k.length >= 6) for (const [kk, codes] of byName) if (kk.length >= 6 && (kk.startsWith(k) || k.startsWith(kk))) codes.forEach(x => c.add(x));
+    out.set(n, [...c]);
+  });
+  return out;
+}
+// 存到試算表時切成小段（每格最多 200 字）
+const ORDER_CELLS = 26, ORDER_CHUNK = 190;
+function packOrders(rep) {
+  const s = JSON.stringify({ d: rep.date, o: rep.orders.map(o => [o.date, o.cust, o.type, o.lines.map(l => [l.name, l.qty])]) });
+  const parts = [];
+  for (let i = 0; i < s.length;) {
+    let j = Math.min(i + ORDER_CHUNK, s.length);
+    if (j < s.length && /[\uD800-\uDBFF]/.test(s[j - 1])) j--;   // 不要把一個字切成兩半
+    parts.push(s.slice(i, j)); i = j;
+  }
+  const rows = [];
+  for (let i = 0; i < parts.length; i += ORDER_CELLS) rows.push(parts.slice(i, i + ORDER_CELLS));
+  return rows;
+}
+// 從「表_受訂」的列組回來：用最新、而且每一段都在的那一批
+function unpackOrders(rows) {
+  const by = {};
+  rows.forEach(r => { const b = String(r['批'] || ''); if (b) (by[b] = by[b] || []).push(r); });
+  const ok = Object.keys(by).filter(b => by[b].length === Number(by[b][0]['共'])).sort();
+  if (!ok.length) return null;
+  const list = by[ok[ok.length - 1]].sort((a, b) => Number(a['序']) - Number(b['序']));
+  try {
+    const j = JSON.parse(list.map(r => Array.from({ length: ORDER_CELLS }, (_, i) => r['c' + i] == null ? '' : String(r['c' + i])).join('')).join(''));
+    return { date: j.d, batch: ok[ok.length - 1], orders: j.o.map(([date, cust, type, lines]) => ({ date, cust, type, lines: lines.map(([name, qty]) => ({ name, qty })) })) };
+  } catch (e) { return null; }
+}
