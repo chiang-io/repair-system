@@ -190,6 +190,10 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .ship .r .c{flex:1;word-break:break-word}.ship .r .q{font-weight:700}
 .ship em{font-style:normal;font-size:11px;border:1px solid var(--line);border-radius:5px;padding:0 4px;margin-left:6px;color:var(--steel)}
 .ship summary{color:var(--steel);font-size:13px;padding:4px 0;cursor:pointer}
+.ship.prep{background:var(--surface);border:2px solid var(--good)}
+.ship.prep .t{color:var(--good)}
+.shipfold{padding:4px 10px}.shipfold>summary{font-size:14px;color:var(--ink,inherit)}.shipfold>summary small{color:var(--muted);font-size:12px}
+.shipfold[open]>summary{margin-bottom:2px}
 .ship .amb{font-size:12px;color:var(--muted);margin-top:2px}
 .picknote{font-size:13px;color:var(--steel);margin-top:2px}
 .actions{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}
@@ -478,6 +482,15 @@ function ordersOf(code) {
   }
   return orderIdx.map.get(code) || [];
 }
+// 備料中：哪幾家已經備了（共用備料清單），一家一行
+function pickHtml(code) {
+  const list = openPicks(code);
+  if (!list.length) return '';
+  const by = new Map();
+  list.forEach(p => { const k = p.customer || '未填客戶'; by.set(k, (by.get(k) || 0) + (Number(p.qty) || 0)); });
+  return `<div class="ship prep"><div class="t">📦 備料中</div>
+    ${[...by].map(([c, q]) => `<div class="r"><span class="c">${esc(c)}</span><span class="q">${fmt(q)}</span></div>`).join('')}</div>`;
+}
 function orderHtml(code) {
   const list = ordersOf(code);
   if (!list.length) return '';
@@ -486,14 +499,12 @@ function orderHtml(code) {
   const by = new Map();
   list.forEach(o => { const g = by.get(o.cust) || by.set(o.cust, { cust: o.cust, type: o.type, dates: [], qty: 0 }).get(o.cust); if (!g.dates.includes(o.date)) g.dates.push(o.date); g.qty += o.qty; });
   const groups = [...by.values()];
-  const SHOW = 6;
   // 客戶名稱已經寫了（租）就不用再標
   // 跟原本一樣日期在最前面；同一家有好幾天的，寫最早那天
   const row = g => `<div class="r"><span class="d mono">${esc(md(g.dates[0]))}</span><span class="c">${esc(g.cust)}${g.type && !/[租買]/.test(g.cust) ? `<em>${g.type === '租賃' ? '租' : '買'}</em>` : ''}</span><span class="q">${fmt(g.qty)}</span></div>`;
-  return `<div class="ship"><div class="t">🚚 要出貨<small>（受訂未出，${esc(md(orderIdx.date))} 報表）</small></div>
-    ${groups.slice(0, SHOW).map(row).join('')}
-    ${groups.length > SHOW ? `<details><summary>還有 ${groups.length - SHOW} 家</summary>${groups.slice(SHOW).map(row).join('')}</details>` : ''}
-    ${list.some(o => o.amb) ? '<div class="amb">＊報表的品名有好幾種規格都符合，不一定是這一種。</div>' : ''}</div>`;
+  return `<details class="ship shipfold"><summary>🚚 要出貨 <b>${groups.length}</b> 家<small>（受訂未出，${esc(md(orderIdx.date))} 報表）</small></summary>
+    ${groups.map(row).join('')}
+    ${list.some(o => o.amb) ? '<div class="amb">＊報表的品名有好幾種規格都符合，不一定是這一種。</div>' : ''}</details>`;
 }
 let pinRows = store.get('inv-t-pin', []);   // 📌 待點：在電腦或手機標記，等一下要去現場點的品項
 let okRows = store.get('inv-t-ok', []);   // 確認正確的紀錄（盤點正確／調整正確），結束盤點後也留著
@@ -620,9 +631,10 @@ function cardHtml(g, sel, tokens) {
         ${REPORT_API ? `<button class="rep pin ${pinOf(g.code, s.wh) ? 'on' : ''}" data-pin="${esc(g.code)}" data-wh="${esc(s.wh)}" aria-label="${pinOf(g.code, s.wh) ? '取消待點' : '加到待點'}">📌</button><button class="rep" data-rep="${esc(g.code)}" data-wh="${esc(s.wh)}">核對</button>` : ''}
       </div>${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
       ${neg ? '<div class="negnote">帳上是負數，實際數量請以現場為準。</div>' : ''}
+      ${pickHtml(g.code)}
       ${orderHtml(g.code)}
       <div class="srow">
-        <span class="wt">${g.wt != null ? `單重 ${fmt(g.wt)} kg` : ''}${openPicks(g.code).length ? `<div class="picknote">備料中：${openPicks(g.code).map(p => `${esc(p.customer || '未填客戶')} ${fmt(p.qty)}`).join('、')}</div>` : ''}</span>
+        <span class="wt">${g.wt != null ? `單重 ${fmt(g.wt)} kg` : ''}</span>
         ${REPORT_API ? `<button class="add" data-add="${esc(g.code)}">＋ 加入備料</button>` : ''}
       </div>
     </div>
