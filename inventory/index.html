@@ -169,6 +169,10 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .pprog i{display:block;height:100%;background:var(--good)}
 .cntnote{font-size:13px;color:var(--steel);margin:-2px 0 4px 36px}
 .cntnote .cntdiff{color:var(--bad)}
+.locnote{margin:-2px 0 4px 36px}
+.loc{border:1px dashed var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:3px 10px;font-size:14px}
+.loc.on{border:1.5px solid var(--steel);color:var(--steel);background:var(--surface)}
+.loc.on b{font-size:15px}
 .oknote{font-size:13px;color:var(--good);margin:-2px 0 4px 36px}
 .crow{cursor:pointer;flex-wrap:wrap}
 .crow .cok{flex-basis:100%;display:flex;justify-content:flex-end;font-size:13px;color:var(--good);margin-top:2px}
@@ -401,6 +405,21 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     </div>
   </form>
 </dialog>
+<dialog id="locDlg">
+  <form method="dialog" id="locForm">
+    <h3 id="locName"></h3>
+    <div class="mono" style="color:var(--steel);font-size:14px" id="locCode"></div>
+    <label class="f" for="locInput">📍 06 五金倉的位置</label>
+    <input id="locInput" type="text" autocomplete="off" placeholder="例如 A-3-2（排-格-層）">
+    <div class="meta" style="margin:4px 0 0">放好幾個地方，用「、」分開，例如：A-3-2、地-1</div>
+    <div class="chips" id="locRecent" style="margin-top:8px"></div>
+    <div class="btnrow">
+      <button class="btn ghost" type="button" id="locCancel">取消</button>
+      <button class="btn ghost" type="button" id="locClear">清除位置</button>
+      <button class="btn primary" type="submit">存</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="repDlg">
   <form method="dialog" id="repForm">
     <h3 id="repName"></h3>
@@ -506,6 +525,11 @@ function orderHtml(code) {
     ${groups.map(row).join('')}
     ${list.some(o => o.amb) ? '<div class="amb">＊報表的品名有好幾種規格都符合，不一定是這一種。</div>' : ''}</details>`;
 }
+// 📍 儲位（只做 06 五金倉）：表_儲位 {編號, 倉別, 位置, 品名}，位置用打字的，好幾個用「、」分開
+const LOC_WH = '06';
+let locRows = store.get('inv-t-loc', []);
+const locOf = code => locRows.find(r => String(r['編號']) === code) || null;
+const locText = code => { const r = locOf(code); return r ? String(r['位置'] || '') : ''; };
 let pinRows = store.get('inv-t-pin', []);   // 📌 待點：在電腦或手機標記，等一下要去現場點的品項
 let okRows = store.get('inv-t-ok', []);   // 確認正確的紀錄（盤點正確／調整正確），結束盤點後也留著
 let whSel = store.get('inv-wh', null);      // 選了哪些倉；null = 預設
@@ -629,7 +653,7 @@ function cardHtml(g, sel, tokens) {
         <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}${(n => n ? `<div class="prepn">已備 ${fmt(n)}</div>` : '')(preparedTotal(g.code, s.wh))}</div>
         <div class="qty ${s.qty < 0 ? 'neg' : s.qty === 0 ? 'zero' : ''}">${fmt(s.qty)}<small>支/個</small></div>
         ${REPORT_API ? `<button class="rep pin ${pinOf(g.code, s.wh) ? 'on' : ''}" data-pin="${esc(g.code)}" data-wh="${esc(s.wh)}" aria-label="${pinOf(g.code, s.wh) ? '取消待點' : '加到待點'}">📌</button><button class="rep" data-rep="${esc(g.code)}" data-wh="${esc(s.wh)}">核對</button>` : ''}
-      </div>${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
+      </div>${s.wh === LOC_WH && REPORT_API ? `<div class="locnote"><button class="loc ${locText(g.code) ? 'on' : ''}" data-loc="${esc(g.code)}">📍 ${locText(g.code) ? `<b>${esc(locText(g.code))}</b>` : '加位置'}</button></div>` : ''}${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
       ${neg ? '<div class="negnote">帳上是負數，實際數量請以現場為準。</div>' : ''}
       ${pickHtml(g.code)}
       ${orderHtml(g.code)}
@@ -655,7 +679,10 @@ function renderSearch() {
     return;
   }
   const fromCam = camText !== null && camText === $('q').value;
-  let hit = fromCam ? [] : index.groups.filter(g => tokens.every(t => g.hay.includes(t)));
+  let hit = fromCam ? [] : index.groups.filter(g => { const l = norm(locText(g.code)); return tokens.every(t => g.hay.includes(t) || (l && l.includes(t))); });
+  // 打的是位置（例如 A-3）時，放在那個位置的排最前面
+  { const atLoc = g => { const l = norm(locText(g.code)); return l && tokens.every(t => l.includes(t)) ? 0 : 1; };
+    hit = hit.map((g, i) => [g, i]).sort((x, y) => atLoc(x[0]) - atLoc(y[0]) || x[1] - y[1]).map(x => x[0]); }
   let fuzzy = false;
   if (!hit.length) { hit = fuzzyFind(raw); fuzzy = hit.length > 0; }
   const inSel = hit.filter(g => g.stock.some(s => sel.includes(s.wh)));
@@ -678,6 +705,7 @@ function renderSearch() {
   const sa = $('showAll'); if (sa) sa.onclick = () => setWh(whList());
   view.querySelectorAll('[data-add]').forEach(b => b.onclick = () => openPick(b.dataset.add));
   view.querySelectorAll('[data-pin]').forEach(b => b.onclick = () => togglePin(b.dataset.pin, b.dataset.wh));
+  view.querySelectorAll('[data-loc]').forEach(b => b.onclick = () => openLoc(b.dataset.loc));
   view.querySelectorAll('[data-rep]').forEach(b => b.onclick = () => openReport(b.dataset.rep, b.dataset.wh));
 }
 
@@ -1073,10 +1101,11 @@ function setTable(table, rows) {
   if (table === '確認正確') { okRows = rows; store.set('inv-t-ok', rows); }
   if (table === '待點') { pinRows = rows; store.set('inv-t-pin', rows); }
   if (table === '受訂') { orderRows = rows; store.set('inv-t-order', rows); }
+  if (table === '儲位') { locRows = rows; store.set('inv-t-loc', rows); }
 }
 async function loadTables() {
   try {
-    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂'];
+    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位'];
     const res = await Promise.all(names.map(t => tApi('tList', t)));
     names.forEach((t, i) => setTable(t, res[i]));
     if (tab === 'pick') renderPick(); else if (tab === 'count') renderCount(); else if (tab === 'search') renderSearch();
@@ -1106,6 +1135,45 @@ async function togglePin(code, wh) {
   }
   redraw();
 }
+/* 📍 儲位：先在畫面上改，再在背景存 */
+let locCode = null;
+function openLoc(code) {
+  const g = index && index.groups.find(x => x.code === code);
+  locCode = code;
+  $('locName').textContent = g ? g.name : code; $('locCode').textContent = code;
+  $('locInput').value = locText(code);
+  $('locClear').hidden = !locOf(code);
+  // 最近填過的位置，按一下就帶入（同一格常常放好幾樣）
+  const recent = [...new Set(locRows.slice().sort((a, b) => String(b['時間']).localeCompare(String(a['時間']))).flatMap(r => String(r['位置'] || '').split('、')).map(x => x.trim()).filter(Boolean))].slice(0, 6);
+  $('locRecent').innerHTML = recent.map(x => `<button type="button" class="chip" data-lr="${esc(x)}">${esc(x)}</button>`).join('');
+  $('locRecent').querySelectorAll('[data-lr]').forEach(b => b.onclick = () => {
+    const cur = $('locInput').value.trim(), v = b.dataset.lr;
+    $('locInput').value = !cur ? v : cur.split('、').map(x => x.trim()).includes(v) ? cur : cur + '、' + v;
+  });
+  $('locDlg').showModal();
+  setTimeout(() => $('locInput').focus(), 50);
+}
+async function saveLoc(code, text) {
+  const v = text.replace(/[,，;；\/]+/g, '、').split('、').map(x => x.trim().toUpperCase()).filter(Boolean).join('、');
+  const old = locOf(code), before = locRows.slice();
+  const g = index && index.groups.find(x => x.code === code);
+  if (!v && !old) return;
+  if (old && v === String(old['位置'])) return;
+  locRows = v ? (old ? locRows.map(r => r === old ? { ...r, 位置: v, 時間: new Date().toISOString() } : r) : locRows.concat([{ id: 'tmp', 編號: code, 倉別: LOC_WH, 位置: v, 時間: new Date().toISOString() }])) : locRows.filter(r => r !== old);
+  if (tab === 'search') renderSearch();
+  toast(v ? `📍 已存：${v}` : '已清除位置');
+  try {
+    if (!v) await tDel('儲位', old.id);
+    else await tPut('儲位', { ...(old && old.id !== 'tmp' ? { id: old.id } : {}), 編號: code, 倉別: LOC_WH, 位置: v, 品名: g ? g.name : '' });
+  } catch (e) {
+    locRows = before; store.set('inv-t-loc', locRows);
+    toast(e.code ? e.message : '沒有網路，位置沒有存到，請等一下再存一次');
+  }
+  if (tab === 'search') renderSearch();
+}
+$('locForm').onsubmit = e => { e.preventDefault(); $('locDlg').close(); saveLoc(locCode, $('locInput').value); };
+$('locCancel').onclick = () => $('locDlg').close();
+$('locClear').onclick = () => { $('locDlg').close(); saveLoc(locCode, ''); };
 async function tPut(table, row) { setTable(table, await tApi('tPut', table, { row })); }
 // 某一筆備料已經備了幾支：就是加入時填的數量（舊資料若另外記過「已備」，以那個為準）
 function preparedOf(p) {
