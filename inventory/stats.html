@@ -210,7 +210,7 @@ function parseShipPdf(pages) {
       const it = r.items.sort((a, b) => a.x - b.x), first = it[0], txt = it.map(i => i.str).join(' ');
       if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(first.str.trim()) && first.x < 50) {         // 單頭
         finish();
-        const pj = txt.match(/專案\s*:\s*(\S+)/), cu = txt.match(/客戶\s*:\s*(.*?)\s*業務/), no = it.find(i => /^\d{8,}$/.test(i.str.trim()));
+        const pj = txt.match(/專案\s*:\s*(\S+)/), cu = txt.match(/客戶\s*:\s*(.*?)\s*業務/), no = it.find(i => /^\d{8,}R?$/i.test(i.str.trim()));
         cur = { date: first.str.trim().replace(/\//g, '-'), no: no ? no.str.trim() : '', cust: cu ? cu[1].replace(/\s+/g, '') : '', proj: pj ? pj[1].toUpperCase().replace(/O/g, '0') : '', lines: [] };
         ships.push(cur); continue;
       }
@@ -255,7 +255,9 @@ async function load(f) {
       ships = parseShipments(all);
     }
     if (!ships.length) { $('out').innerHTML = '<p class="msg bad">這個檔案裡找不到出貨單。請確認是高格的「出貨單明細一覽表」。</p>'; return; }
-    report = { file: f.name, all: ships.length, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)), light: ships.filter(s => LIGHT.includes(s.proj)),
+    // 租賃的單（單號後面有 R、客戶有「(租)」）不算
+    const rentN = ships.length; ships = ships.filter(s => !/R$/i.test(s.no) && !/[(（]租[)）]/.test(s.cust)); const rent = rentN - ships.length;
+    report = { file: f.name, all: ships.length, rent, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)), light: ships.filter(s => LIGHT.includes(s.proj)),
       // 其他（重型架、樣品…）：上面幾種以外、而且有貨的單
       other: ships.filter(s => !PROJECTS.includes(s.proj) && !LIGHT.includes(s.proj) && !EXPORT.includes(s.proj) && !FEE_ONLY.includes(s.proj) && s.lines.some(l => !SKIP.test(l.code))) };
     render();
@@ -339,7 +341,7 @@ function render() {
     tblRows += `<tr><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</td>${METHODS.map(m => `<td>${o[m] ? fmt(o[m]) : ''}</td>`).join('')}<td class="sub">${sum ? fmt(sum) : ''}</td><td class="unset">${o[''] ? fmt(o['']) : ''}</td></tr>`; });
   flushWk();
   $('out').innerHTML = `
-    <p class="msg good">✓ ${esc(report.file)}：共 ${report.all} 張出貨單，其中五金（${PROJECTS.join('、')}）<b>${ships.length}</b> 張、輕型架（${LIGHT.join('、')}）<b>${lights.length}</b> 張、外銷（${EXPORT.join('、')}）<b>${exps.length}</b> 張${others.length ? `、其他 <b>${others.length}</b> 張` : ''}。</p>
+    <p class="msg good">✓ ${esc(report.file)}：共 ${report.all} 張出貨單${report.rent ? `（租賃 ${report.rent} 張不算）` : ""}，其中五金（${PROJECTS.join('、')}）<b>${ships.length}</b> 張、輕型架（${LIGHT.join('、')}）<b>${lights.length}</b> 張、外銷（${EXPORT.join('、')}）<b>${exps.length}</b> 張${others.length ? `、其他 <b>${others.length}</b> 張` : ''}。</p>
     ${missN ? `<p class="msg bad">有 ${missN} 個品項找不到單重（庫存報表裡沒有），重量是紅字的單子不完整。點開那張單，在紅框裡填單重（kg），之後就會記住。</p>` : ''}
     <h2 style="margin:18px 0 4px">每日統整（依出貨方式）</h2>
     ${unsetN ? `<p class="msg" style="color:var(--warn)">還有 <b>${unsetN}</b> 張沒選出貨方式，先算在最右邊的「未選」。在下面每張單點出貨方式就好，這台電腦會記住。</p>` : '<p class="msg good">✓ 每張單都選好出貨方式了。</p>'}
