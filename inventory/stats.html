@@ -287,7 +287,9 @@ const dateList = keys => { const out = []; if (keys.length) for (let d = new Dat
 const dayLabel = k => { const d = new Date(k + 'T00:00'); return `${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）`; };
 function groupHtml(list0, name, projs, tagOf, color) {
   const ships = (list0 || []).map(calc);
-  if (!ships.length) return `<h2 style="margin:28px 0 4px">${name}（專案 ${projs.join('、')}）</h2><p class="muted">這份報表沒有${name}的出貨單。</p>`;
+  if (!projs) ships.sort((a, b) => String(a.no).localeCompare(String(b.no)));
+  const title = projs ? `${name}（專案 ${projs.join('、')}）` : name;
+  if (!ships.length) return `<h2 style="margin:28px 0 4px">${title}</h2><p class="muted">這份報表沒有${name}的出貨單。</p>`;
   const days = {}; ships.forEach(s => (days[s.date] = days[s.date] || []).push(s));
   const keys = Object.keys(days).sort(), total = ships.reduce((a, s) => a + s.kg, 0);
   let rows = '', wk = null, wl = [];
@@ -295,10 +297,10 @@ function groupHtml(list0, name, projs, tagOf, color) {
   dateList(keys).forEach(k => { const w = weekOf(k).key; if (wk && w !== wk) flush(); wk = w; const list = days[k] || []; wl = wl.concat(list);
     rows += `<tr><td>${dayLabel(k)}</td><td>${list.length ? list.length + ' 張' : ''}</td><td class="sub">${list.length ? fmt(list.reduce((a, s) => a + s.kg, 0)) : ''}</td></tr>`; });
   flush();
-  return `<h2 style="margin:28px 0 4px">${name}（專案 ${projs.join('、')}）　<span class="kg" style="color:var(--steel)">${fmt(total)} kg</span></h2>
+  return `<h2 style="margin:28px 0 4px">${title}　<span class="kg" style="color:var(--steel)">${fmt(total)} kg</span></h2>
     <div class="sumtbl"><table style="min-width:0"><thead><tr><th>日期</th><th>張數</th><th>重量</th></tr></thead><tbody>${rows}</tbody></table></div>
     ${keys.map(k => { const list = days[k]; return `<section class="day"><div class="dayhead"><b>${dayLabel(k)}</b><span class="muted">${list.length} 張</span><span class="kg">${fmt(list.reduce((a, s) => a + s.kg, 0))} kg</span></div>
-      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span><span class="tag" style="background:${color}">${tagOf(s)}</span><span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
+      ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span>${tagOf ? `<span class="tag" style="background:${color}">${tagOf(s)}</span>` : ''}<span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
 }
 function render() {
   const ships = report.ships.map(calc);
@@ -349,7 +351,7 @@ function render() {
       + `<div class="week"><b>這週合計</b><span class="muted">${w.label}・${w.n} 張</span><span class="kg">${fmt(w.kg)} kg</span></div>`).join('')}
     ${groupHtml(report.light, '輕型架', LIGHT, s => s.proj === '1LS01' ? '輕型架（工）' : '輕型架（實）', 'var(--warn)')}
     ${groupHtml(report.exp, '外銷', EXPORT, () => '外銷', 'var(--good)')}
-    ${others.length ? groupHtml(report.other, '其他', [...new Set(others.map(s => s.proj || '（沒有專案）'))], s => s.proj === '1HS00' ? '重型架' : esc(s.proj || '其他'), 'var(--muted)') : ''}
+    ${others.length ? groupHtml(report.other, '其他', null, null) : ''}
     ${allHtml()}`;
   $('sumbar').hidden = false;
   $('sumbar').innerHTML = `<span>五金合計 <b>${fmt(total)} kg</b></span>${lights.length ? `<span>輕型架合計 <b>${fmt(lightKg)} kg</b></span>` : ''}${exps.length ? `<span>外銷合計 <b>${fmt(expKg)} kg</b></span>` : ''}${others.length ? `<span>其他合計 <b>${fmt(otherKg)} kg</b></span>` : ''}<span>全部 <b>${fmt(total + lightKg + expKg + otherKg)} kg</b></span><span class="muted">${keys.length} 天、${ships.length} 張${missN ? `，<span style="color:var(--bad)">${missN} 個品項缺單重</span>` : ''}</span>`;
