@@ -135,8 +135,6 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .pqty{border:none;background:none;padding:0;color:inherit;font:inherit;font-size:15px;cursor:pointer;text-decoration:underline dotted var(--muted);text-underline-offset:4px}
 .pqty b{font-size:18px}
 .pdate{color:var(--muted);font-size:13px}
-.pkg{font-size:13px;color:var(--steel);font-weight:600}.pkg.none{color:var(--muted);font-weight:400}
-.pwt{display:block;font-size:15px;color:var(--steel);margin-top:2px}.pwt small{color:var(--muted);font-size:12px;font-weight:400}
 .pship{color:var(--good);font-size:13px}
 .pick .body{flex:1;min-width:0}
 .pick.done .name{text-decoration:line-through;color:var(--muted)}
@@ -529,15 +527,6 @@ function orderHtml(code) {
 }
 // 📍 儲位（只做 06 五金倉）：表_儲位 {編號, 倉別, 位置, 品名}，位置用打字的，好幾個用「、」分開
 const LOC_WH = '06';
-// 單重：庫存報表沒有的，用出貨重量頁補的「表_單重」
-let wtRows = store.get('inv-t-wt', []);
-function wtOf(code) {
-  const g = index && index.groups.find(x => x.code === code);
-  if (g && g.wt != null && g.wt !== '' && !isNaN(g.wt)) return Number(g.wt);
-  const r = wtRows.find(x => String(x['編號']) === code && x['單重'] !== '');
-  return r ? Number(r['單重']) : null;
-}
-const kg = n => fmt(Math.round(n * 10) / 10);
 let locRows = store.get('inv-t-loc', []);
 const locOf = code => locRows.find(r => String(r['編號']) === code) || null;
 const locText = code => { const r = locOf(code); return r ? String(r['位置'] || '') : ''; };
@@ -962,11 +951,6 @@ async function pickAction(body, okMsg, needVersion) {
   }
   catch (e) { toast(e.code ? e.message : '沒有網路，沒有改到，請等一下再試'); renderPick(); }
 }
-function pickWeight(list) {
-  let total = 0, miss = 0;
-  list.forEach(p => { const w = wtOf(p.code); if (w == null) miss++; else total += w * preparedOf(p); });
-  return { kg: total, miss, n: list.length };
-}
 function renderPick() {
   if (!index || index.data !== data) buildIndex();
   const v = $('pickView');
@@ -984,9 +968,7 @@ function renderPick() {
     const ordered = [...groups].sort((a, b) => (b[0] === pickLast) - (a[0] === pickLast));
     v.innerHTML = head + ordered.map(([cust, list]) => {
       const done = list.filter(p => p.done).length, open = pickOpen.has(cust);
-      // 還沒出貨的重量：已備數量 × 單重
-      const w = pickWeight(list.filter(p => !p.done));
-      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span>${w.n ? `<span class="pwt">約 ${kg(w.kg)} kg${w.miss ? `<small>（${w.miss} 項沒有單重）</small>` : ''}</span>` : ''}</h3>
+      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
         ${done && open ? `<button class="btn ghost small" data-clear="${esc(cust)}">清掉已出貨的</button>` : ''}</div>` +
         (!open ? '' : list.map(p => `
         <article class="card pick ${p.done ? 'done' : ''}">
@@ -997,7 +979,6 @@ function renderPick() {
             <div class="pline">
               <button class="ptag${pickWh(p) ? '' : ' none'}" data-pwh="${esc(p.id)}" aria-label="改倉別">${pickWh(p) ? `${esc(pickWh(p))} ${esc(whLabel(pickWh(p)))}` : '未選倉'}</button>
               <button class="pqty" data-qty="${esc(p.id)}" aria-label="改已備數量">已備 <b>${fmt(preparedOf(p))}</b> 支/個</button>
-              ${(x => x != null ? `<span class="pkg">${kg(x * preparedOf(p))} kg</span>` : '<span class="pkg none">沒有單重</span>')(wtOf(p.code))}
               <span class="pdate">${esc(new Date(p.at).getMonth() + 1 + '/' + new Date(p.at).getDate())}</span>${p.done ? '<span class="pship">已出貨</span>' : ''}
             </div>
           </div>
@@ -1055,7 +1036,7 @@ function renderPick() {
       pickAction({ action: 'pickClearReady', customer: cust }, '已清掉備好的');
     });
     $('copyPick').onclick = async () => {
-      const text = '備料清單\n' + [...groups].map(([cust, list]) => `【${cust || '未填客戶'}】${(w => w.n ? `約 ${kg(w.kg)} kg${w.miss ? `（${w.miss} 項沒有單重）` : ''}` : '')(pickWeight(list.filter(p => !p.done)))}\n` +
+      const text = '備料清單\n' + [...groups].map(([cust, list]) => `【${cust || '未填客戶'}】\n` +
         list.map((p, i) => `${i + 1}. ${p.name}\n   ${p.code}　${pickWh(p) ? `${pickWh(p)}${whLabel(pickWh(p))}　` : ''}已備 ${fmt(preparedOf(p))}${p.done ? '（已出貨）' : ''}`).join('\n')).join('\n\n');
       try { await navigator.clipboard.writeText(text); toast('已複製，可以貼到 LINE'); }
       catch (e) { prompt('請長按複製：', text); }
@@ -1121,11 +1102,10 @@ function setTable(table, rows) {
   if (table === '待點') { pinRows = rows; store.set('inv-t-pin', rows); }
   if (table === '受訂') { orderRows = rows; store.set('inv-t-order', rows); }
   if (table === '儲位') { locRows = rows; store.set('inv-t-loc', rows); }
-  if (table === '單重') { wtRows = rows; store.set('inv-t-wt', rows); }
 }
 async function loadTables() {
   try {
-    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位', '單重'];
+    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位'];
     const res = await Promise.all(names.map(t => tApi('tList', t)));
     names.forEach((t, i) => setTable(t, res[i]));
     if (tab === 'pick') renderPick(); else if (tab === 'count') renderCount(); else if (tab === 'search') renderSearch();
