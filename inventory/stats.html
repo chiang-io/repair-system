@@ -214,7 +214,7 @@ function parseShipPdf(pages) {
         cur = { date: first.str.trim().replace(/\//g, '-'), no: no ? no.str.trim() : '', cust: cu ? cu[1].replace(/\s+/g, '') : '', proj: pj ? pj[1].toUpperCase().replace(/O/g, '0') : '', lines: [] };
         ships.push(cur); continue;
       }
-      if (/產品編號|小\s*計|稅\s*額|頁\s*次|單據編號|期\s*間|列印日期|出貨單明細一覽表/.test(txt) && !(first.x > 55 && first.x < 120 && pend == null && /^[A-Z0-9]/.test(first.str) && !/產品編號/.test(txt))) { if (/小\s*計|稅\s*額/.test(txt)) finish(); continue; }
+      if (/產品編號|小\s*計|稅\s*額|頁\s*次|單據編號|期\s*間|列印日期|出貨單明細一覽表|借出單明細一覽表/.test(txt) && !(first.x > 55 && first.x < 120 && pend == null && /^[A-Z0-9]/.test(first.str) && !/產品編號/.test(txt))) { if (/小\s*計|稅\s*額/.test(txt)) finish(); continue; }
       let rest = it;
       if (first.x > 55 && first.x < 120 && /^[A-Z0-9]/.test(first.str.trim())) {          // 新的品項
         finish();
@@ -241,7 +241,9 @@ async function readShipPdf(f) {
   const doc = await pdfjsLib.getDocument({ data: new Uint8Array(await f.arrayBuffer()) }).promise;
   const pages = [];
   for (let p = 1; p <= doc.numPages; p++) { const tc = await (await doc.getPage(p)).getTextContent(); pages.push(tc.items.map(i => ({ str: i.str, x: i.transform[4], y: i.transform[5], w: i.width }))); }
-  return parseShipPdf(pages);
+  const ships = parseShipPdf(pages);
+  ships.lend = pages.some(p => p.some(i => /借出單/.test(i.str)));   // 借出單（出租）
+  return ships;
 }
 async function load(f) {
   $('out').innerHTML = '<p>讀取中…</p>';
@@ -252,9 +254,14 @@ async function load(f) {
       await loadScript(XLSX_URL);
       const wb = XLSX.read(new Uint8Array(await f.arrayBuffer()), { type: 'array' });
       let all = []; wb.SheetNames.forEach(n => { all = all.concat(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' })); });
-      ships = parseShipments(all);
+      const lend = all.some(r => r.some(c => /借出單/.test(c)));
+      ships = parseShipments(all); ships.lend = lend;
     }
     if (!ships.length) { $('out').innerHTML = '<p class="msg bad">這個檔案裡找不到出貨單。請確認是高格的「出貨單明細一覽表」。</p>'; return; }
+    if (ships.lend) {   // 借出單（出租）：全部是租的，只跳過單號後面有 R 的
+      const n0 = ships.length; ships = ships.filter(s => !/R$/i.test(s.no));
+      report = { file: f.name, lend: ships, rent: n0 - ships.length }; render(); return;
+    }
     // 租賃的單（單號後面有 R、客戶有「(租)」）不算
     const rentN = ships.length; ships = ships.filter(s => !/R$/i.test(s.no) && !/[(（]租[)）]/.test(s.cust)); const rent = rentN - ships.length;
     report = { file: f.name, all: ships.length, rent, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)), light: ships.filter(s => LIGHT.includes(s.proj)),
@@ -305,6 +312,16 @@ function groupHtml(list0, name, projs, tagOf, color) {
       ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span>${tagOf ? `<span class="tag" style="background:${color}">${tagOf(s)}</span>` : ''}<span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
 }
 function render() {
+  if (report.lend) {   // 借出單（出租）：一區就好，照單號排
+    const ls = report.lend.map(calc), kg = ls.reduce((a, s) => a + s.kg, 0), miss = ls.reduce((a, s) => a + s.miss, 0);
+    const nd = new Set(ls.map(s => s.date)).size;
+    $('out').innerHTML = `<p class="msg good">✓ ${esc(report.file)}：借出單 <b>${ls.length}</b> 張${report.rent ? `（單號有 R 的 ${report.rent} 張不算）` : ''}。</p>
+      ${miss ? `<p class="msg bad">有 ${miss} 個品項找不到單重（庫存報表裡沒有），重量是紅字的單子不完整。點開那張單，在紅框裡填單重（kg），之後就會記住。</p>` : ''}
+      ${groupHtml(report.lend, '出租（借出單）', null, null)}`;
+    $('sumbar').hidden = false;
+    $('sumbar').innerHTML = `<span>出租合計 <b>${fmt(kg)} kg</b></span><span class="muted">${nd} 天、${ls.length} 張${miss ? `，<span style="color:var(--bad)">${miss} 個品項缺單重</span>` : ''}</span>`;
+    bindWt(); return;
+  }
   const ships = report.ships.map(calc);
   const days = {}; ships.forEach(s => (days[s.date] = days[s.date] || []).push(s));
   const keys = Object.keys(days).sort();
@@ -362,6 +379,9 @@ function render() {
     const no = b.dataset.no; if (meth[no] === b.dataset.m) delete meth[no]; else meth[no] = b.dataset.m;
     setLS('stats-method', meth); keepOpen(render);
   });
+  bindWt();
+}
+function bindWt() {   // 缺單重的紅框：填了就記住、重算
   document.querySelectorAll('.wtin').forEach(i => i.onchange = () => {
     const v = parseFloat(i.value); if (isNaN(v) || v < 0) return;
     const open = [...document.querySelectorAll('details[open] summary .mono')].map(x => x.textContent);
