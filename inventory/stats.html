@@ -105,10 +105,10 @@ header a{color:var(--bar-ink);text-decoration:none;font-weight:700}
 <main class="wrap">
   <section class="step">
     <h2><span class="n">1</span>選高格的「出貨單明細一覽表」</h2>
-    <p class="muted">高格 → 出貨單明細一覽表 → 選日期 → 存成 PDF 或 Excel。五金（<b>1FA00、1FA01</b>）單獨一區，輕型架、外銷、其他出貨單也會算，最後有每天全部合計。檔案只在這台電腦上讀，不會上傳到任何地方。</p>
+    <p class="muted">高格 → 出貨單明細一覽表 → 選日期 → 存成 PDF 或 Excel。出租的話選「借出單明細一覽表」，兩份可以一起選，也可以一份一份選。五金（<b>1FA00、1FA01</b>）單獨一區，輕型架、外銷、其他出貨單也會算，最後有每天全部合計。檔案只在這台電腦上讀，不會上傳到任何地方。</p>
     <div class="drop" id="drop">
       <p style="margin:0 0 10px">把檔案拖到這裡，或</p>
-      <label class="btn" style="display:inline-block">選擇檔案<input type="file" id="file" accept=".pdf,.xls,.xlsx" hidden></label>
+      <label class="btn" style="display:inline-block">選擇檔案<input type="file" id="file" accept=".pdf,.xls,.xlsx" multiple hidden></label>
     </div>
     <p class="msg" id="wtMsg"></p>
     <form class="pw" id="pwBox" hidden><input id="pwIn" type="password" placeholder="公司密碼" autocomplete="current-password"><button class="btn" type="submit">讀單重</button></form>
@@ -159,7 +159,7 @@ async function loadWeights() {
       if (j.ok && Array.isArray(j.rows)) { j.rows.forEach(x => { if (x['編號'] && x['單重'] !== '') extra[x['編號']] = +x['單重']; }); setLS('stats-extra-wt', extra); }
     } catch (e) { /* 沒網路就用這台電腦記的 */ }
   }
-  if (report) render();
+  if (report || lendRep) render();
 }
 async function saveExtra(code, name, v) {
   if (extra[code] === v) return;
@@ -170,7 +170,7 @@ async function saveExtra(code, name, v) {
 
 /* ---------- 讀出貨單明細一覽表 ---------- */
 // 表頭列：單據日期 | 單號 | 客戶 | 業務 | … | 專案；明細列：產品編號 | 品名 | 規格 | 倉庫 | 數量 | 單位
-let report = null;
+let report = null, lendRep = null;   // 出貨單、借出單（出租）各記一份，換檔只換同一種
 function parseShipments(all) {
   let col = null, cur = null; const ships = [];
   const num = s => +String(s).replace(/,/g, '');
@@ -245,8 +245,12 @@ async function readShipPdf(f) {
   ships.lend = pages.some(p => p.some(i => /借出單/.test(i.str)));   // 借出單（出租）
   return ships;
 }
-async function load(f) {
+async function load(files) {
   $('out').innerHTML = '<p>讀取中…</p>';
+  for (const f of files) if (!(await load1(f))) return;
+  render();
+}
+async function load1(f) {
   try {
     let ships;
     if (/\.pdf$/i.test(f.name)) ships = await readShipPdf(f);
@@ -257,18 +261,18 @@ async function load(f) {
       const lend = all.some(r => r.some(c => /借出單/.test(c)));
       ships = parseShipments(all); ships.lend = lend;
     }
-    if (!ships.length) { $('out').innerHTML = '<p class="msg bad">這個檔案裡找不到出貨單。請確認是高格的「出貨單明細一覽表」。</p>'; return; }
+    if (!ships.length) { $('out').innerHTML = `<p class="msg bad">${esc(f.name)} 裡找不到出貨單。請確認是高格的「出貨單明細一覽表」或「借出單明細一覽表」。</p>`; return false; }
     if (ships.lend) {   // 借出單（出租）：全部是租的，只跳過單號後面有 R 的
       const n0 = ships.length; ships = ships.filter(s => !/R$/i.test(s.no));
-      report = { file: f.name, lend: ships, rent: n0 - ships.length }; render(); return;
+      lendRep = { file: f.name, lend: ships, rent: n0 - ships.length }; return true;
     }
     // 租賃的單（單號後面有 R、客戶有「(租)」）不算
     const rentN = ships.length; ships = ships.filter(s => !/R$/i.test(s.no) && !/[(（]租[)）]/.test(s.cust)); const rent = rentN - ships.length;
     report = { file: f.name, all: ships.length, rent, ships: ships.filter(s => PROJECTS.includes(s.proj)), exp: ships.filter(s => EXPORT.includes(s.proj)), light: ships.filter(s => LIGHT.includes(s.proj)),
       // 其他（重型架、樣品…）：上面幾種以外、而且有貨的單
       other: ships.filter(s => !PROJECTS.includes(s.proj) && !LIGHT.includes(s.proj) && !EXPORT.includes(s.proj) && !FEE_ONLY.includes(s.proj) && s.lines.some(l => !SKIP.test(l.code))) };
-    render();
-  } catch (e) { console.error(e); $('out').innerHTML = `<p class="msg bad">讀取失敗：${esc(e.message)}</p>`; }
+    return true;
+  } catch (e) { console.error(e); $('out').innerHTML = `<p class="msg bad">${esc(f.name)} 讀取失敗：${esc(e.message)}</p>`; return false; }
 }
 
 /* ---------- 計算與顯示 ---------- */
@@ -312,12 +316,13 @@ function groupHtml(list0, name, projs, tagOf, color) {
       ${list.map(s => `<details class="ship${s.miss ? ' warn' : ''}"><summary><span class="mono">${esc(s.no)}</span>${tagOf ? `<span class="tag" style="background:${color}">${tagOf(s)}</span>` : ''}<span class="cust">${esc(s.cust)}</span><span class="kg">${fmt(s.kg)} kg${s.miss ? '　缺單重' : ''}</span></summary>${lineTable(s)}</details>`).join('')}</section>`; }).join('')}`;
 }
 function render() {
-  if (report.lend) {   // 借出單（出租）：一區就好，照單號排
-    const ls = report.lend.map(calc), kg = ls.reduce((a, s) => a + s.kg, 0), miss = ls.reduce((a, s) => a + s.miss, 0);
+  const lendMsg = () => `<p class="msg good">✓ ${esc(lendRep.file)}：借出單 <b>${lendRep.lend.length}</b> 張${lendRep.rent ? `（單號有 R 的 ${lendRep.rent} 張不算）` : ''}。</p>`;
+  if (!report) {   // 只有借出單（出租）：一區就好，照單號排
+    const ls = lendRep.lend.map(calc), kg = ls.reduce((a, s) => a + s.kg, 0), miss = ls.reduce((a, s) => a + s.miss, 0);
     const nd = new Set(ls.map(s => s.date)).size;
-    $('out').innerHTML = `<p class="msg good">✓ ${esc(report.file)}：借出單 <b>${ls.length}</b> 張${report.rent ? `（單號有 R 的 ${report.rent} 張不算）` : ''}。</p>
+    $('out').innerHTML = `${lendMsg()}<p class="muted">要一起算出貨，再按「選擇檔案」選出貨單明細一覽表就好（借出單會保留）。</p>
       ${miss ? `<p class="msg bad">有 ${miss} 個品項找不到單重（庫存報表裡沒有），重量是紅字的單子不完整。點開那張單，在紅框裡填單重（kg），之後就會記住。</p>` : ''}
-      ${groupHtml(report.lend, '出租（借出單）', null, null)}`;
+      ${groupHtml(lendRep.lend, '出租（借出單）', null, null)}`;
     $('sumbar').hidden = false;
     $('sumbar').innerHTML = `<span>出租合計 <b>${fmt(kg)} kg</b></span><span class="muted">${nd} 天、${ls.length} 張${miss ? `，<span style="color:var(--bad)">${miss} 個品項缺單重</span>` : ''}</span>`;
     bindWt(); return;
@@ -331,18 +336,21 @@ function render() {
   const total = ships.reduce((a, s) => a + s.kg, 0), exps = (report.exp || []).map(calc), expKg = exps.reduce((a, s) => a + s.kg, 0);
   const lights = (report.light || []).map(calc), lightKg = lights.reduce((a, s) => a + s.kg, 0);
   const others = (report.other || []).map(calc), otherKg = others.reduce((a, s) => a + s.kg, 0);
-  const missN = ships.concat(exps, lights, others).reduce((a, s) => a + s.miss, 0);
+  const lends = lendRep ? lendRep.lend.map(calc) : [], lendKg = lends.reduce((a, s) => a + s.kg, 0);
+  const missN = ships.concat(exps, lights, others, lends).reduce((a, s) => a + s.miss, 0);
+  const allKg = total + lightKg + expKg + otherKg + lendKg;
   // 全部出貨單：每天一列，分五金、輕型架、外銷、其他，最後是合計
   const allHtml = () => {
-    const cols = [['五金', ships], ['輕型架', lights], ['外銷', exps], ['其他', others]];
-    const by = {}; cols.forEach(([n, list], i) => list.forEach(x => { (by[x.date] = by[x.date] || [0, 0, 0, 0])[i] += x.kg; }));
+    const cols = [['五金', ships], ['輕型架', lights], ['外銷', exps], ['其他', others]].concat(lendRep ? [['出租', lends]] : []);
+    const z = () => cols.map(() => 0);
+    const by = {}; cols.forEach(([n, list], i) => list.forEach(x => { (by[x.date] = by[x.date] || z())[i] += x.kg; }));
     const ks = Object.keys(by).sort(); if (!ks.length) return '';
-    let rows = '', wk = null, acc = [0, 0, 0, 0];
+    let rows = '', wk = null, acc = z();
     const line = (label, v, cls) => `<tr${cls ? ` class="${cls}"` : ''}><td>${label}</td>${v.map(x => `<td>${x ? fmt(x) : ''}</td>`).join('')}<td class="sub">${fmt(v.reduce((a, b) => a + b, 0))}</td></tr>`;
-    const flush = () => { if (wk && acc.some(Boolean)) rows += line(`這週 ${weekOf(wk).label.replace(/（.）/g, '')}`, acc, 'wk'); acc = [0, 0, 0, 0]; };
-    dateList(ks).forEach(k => { const w = weekOf(k).key; if (wk && w !== wk) flush(); wk = w; const v = by[k] || [0, 0, 0, 0]; v.forEach((x, i) => { acc[i] += x; }); if (by[k]) rows += line(dayLabel(k), v); });
+    const flush = () => { if (wk && acc.some(Boolean)) rows += line(`這週 ${weekOf(wk).label.replace(/（.）/g, '')}`, acc, 'wk'); acc = z(); };
+    dateList(ks).forEach(k => { const w = weekOf(k).key; if (wk && w !== wk) flush(); wk = w; const v = by[k] || z(); v.forEach((x, i) => { acc[i] += x; }); if (by[k]) rows += line(dayLabel(k), v); });
     flush();
-    return `<h2 style="margin:28px 0 4px">全部出貨單（每天總重）　<span class="kg" style="color:var(--steel)">${fmt(total + lightKg + expKg + otherKg)} kg</span></h2>
+    return `<h2 style="margin:28px 0 4px">${lendRep ? '全部出貨＋出租' : '全部出貨單'}（每天總重）　<span class="kg" style="color:var(--steel)">${fmt(allKg)} kg</span></h2>
       <div class="sumtbl"><table style="min-width:0"><thead><tr><th>日期</th>${cols.map(c => `<th>${c[0]}</th>`).join('')}<th>合計</th></tr></thead><tbody>${rows}</tbody></table></div>`;
   };
   const unsetN = ships.filter(s => !meth[s.no]).length;
@@ -358,7 +366,9 @@ function render() {
     tblRows += `<tr><td>${d.getMonth() + 1}/${d.getDate()}（${WD[d.getDay()]}）</td>${METHODS.map(m => `<td>${o[m] ? fmt(o[m]) : ''}</td>`).join('')}<td class="sub">${sum ? fmt(sum) : ''}</td><td class="unset">${o[''] ? fmt(o['']) : ''}</td></tr>`; });
   flushWk();
   $('out').innerHTML = `
+    ${lendRep ? lendMsg() : ''}
     <p class="msg good">✓ ${esc(report.file)}：共 ${report.all} 張出貨單${report.rent ? `（租賃 ${report.rent} 張不算）` : ""}，其中五金（${PROJECTS.join('、')}）<b>${ships.length}</b> 張、輕型架（${LIGHT.join('、')}）<b>${lights.length}</b> 張、外銷（${EXPORT.join('、')}）<b>${exps.length}</b> 張${others.length ? `、其他 <b>${others.length}</b> 張` : ''}。</p>
+    ${lendRep ? '' : '<p class="muted">要一起算出租，再按「選擇檔案」選借出單明細一覽表就好（出貨單會保留）。</p>'}
     ${missN ? `<p class="msg bad">有 ${missN} 個品項找不到單重（庫存報表裡沒有），重量是紅字的單子不完整。點開那張單，在紅框裡填單重（kg），之後就會記住。</p>` : ''}
     <h2 style="margin:18px 0 4px">每日統整（依出貨方式）</h2>
     ${unsetN ? `<p class="msg" style="color:var(--warn)">還有 <b>${unsetN}</b> 張沒選出貨方式，先算在最右邊的「未選」。在下面每張單點出貨方式就好，這台電腦會記住。</p>` : '<p class="msg good">✓ 每張單都選好出貨方式了。</p>'}
@@ -371,9 +381,10 @@ function render() {
     ${groupHtml(report.light, '輕型架', LIGHT, s => s.proj === '1LS01' ? '輕型架（工）' : '輕型架（實）', 'var(--warn)')}
     ${groupHtml(report.exp, '外銷', EXPORT, () => '外銷', 'var(--good)')}
     ${others.length ? groupHtml(report.other, '其他', null, null) : ''}
+    ${lendRep ? groupHtml(lendRep.lend, '出租（借出單）', null, null) : ''}
     ${allHtml()}`;
   $('sumbar').hidden = false;
-  $('sumbar').innerHTML = `<span>五金合計 <b>${fmt(total)} kg</b></span>${lights.length ? `<span>輕型架合計 <b>${fmt(lightKg)} kg</b></span>` : ''}${exps.length ? `<span>外銷合計 <b>${fmt(expKg)} kg</b></span>` : ''}${others.length ? `<span>其他合計 <b>${fmt(otherKg)} kg</b></span>` : ''}<span>全部 <b>${fmt(total + lightKg + expKg + otherKg)} kg</b></span><span class="muted">${keys.length} 天、${ships.length} 張${missN ? `，<span style="color:var(--bad)">${missN} 個品項缺單重</span>` : ''}</span>`;
+  $('sumbar').innerHTML = `<span>五金合計 <b>${fmt(total)} kg</b></span>${lights.length ? `<span>輕型架合計 <b>${fmt(lightKg)} kg</b></span>` : ''}${exps.length ? `<span>外銷合計 <b>${fmt(expKg)} kg</b></span>` : ''}${others.length ? `<span>其他合計 <b>${fmt(otherKg)} kg</b></span>` : ''}${lendRep ? `<span>出租合計 <b>${fmt(lendKg)} kg</b></span>` : ''}<span>全部 <b>${fmt(allKg)} kg</b></span><span class="muted">${keys.length} 天、${ships.length} 張${missN ? `，<span style="color:var(--bad)">${missN} 個品項缺單重</span>` : ''}</span>`;
   document.querySelectorAll('.mchip').forEach(b => b.onclick = e => {
     e.preventDefault(); e.stopPropagation();
     const no = b.dataset.no; if (meth[no] === b.dataset.m) delete meth[no]; else meth[no] = b.dataset.m;
@@ -396,10 +407,10 @@ function keepOpen(fn) {
 }
 
 const drop = $('drop');
-$('file').onchange = e => { const f = e.target.files[0]; if (f) load(f); e.target.value = ''; };
+$('file').onchange = e => { const fs = [...e.target.files]; if (fs.length) load(fs); e.target.value = ''; };
 ['dragenter', 'dragover'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.add('over'); }));
 ['dragleave', 'drop'].forEach(t => drop.addEventListener(t, e => { e.preventDefault(); drop.classList.remove('over'); }));
-drop.addEventListener('drop', e => { const f = e.dataTransfer.files[0]; if (f) load(f); });
+drop.addEventListener('drop', e => { const fs = [...e.dataTransfer.files]; if (fs.length) load(fs); });
 $('pwBox').onsubmit = e => { e.preventDefault(); const v = $('pwIn').value.trim(); if (!v) return; pass = v; setLS('inv-pass', v); $('pwBox').hidden = true; $('wtMsg').textContent = '讀取中…'; loadWeights(); };
 loadWeights();
 </script>
