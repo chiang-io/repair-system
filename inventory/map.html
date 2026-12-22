@@ -135,9 +135,10 @@ details.todo>summary::-webkit-details-marker{display:none}
     <form class="row" id="faceForm">
       <div><label for="fName">區名</label><input type="text" id="fName" placeholder="例如 螺" maxlength="6" required></div>
       <div><label for="fCols">幾格（左到右）</label><input type="number" id="fCols" min="1" max="30" value="3" required></div>
-      <div><label for="fLv">幾層（下到上）</label><input type="number" id="fLv" min="1" max="12" value="5" required></div>
+      <div><label for="fLv">幾層（下到上）</label><input type="text" id="fLv" inputmode="numeric" value="5" required></div>
       <button class="btn go" type="submit" id="fSave">加上去</button>
     </form>
+    <p class="muted" style="margin:6px 0 0;font-size:13px">每一格層數不一樣：幾層填「5,4,5」（從左數，每格各幾層）。</p>
     <div style="display:flex;gap:8px;margin-top:8px" id="editBtns" hidden><button class="btn ghost" type="button" id="fCancel">取消</button><button class="btn danger" type="button" id="fDel">刪除這一面</button></div>
     <p class="muted" style="margin:8px 0 0">區名就是 📍 位置前面的字，例如「螺1-1」的「螺」。大家共用，加了每支手機都看得到。</p>
   </div>
@@ -185,7 +186,7 @@ function cellMap() {
   locs.forEach(r => String(r['位置'] || '').split('、').map(x => x.trim()).filter(Boolean).forEach(t => {
     const p = parseLoc(t), f = p && faceOf(p.zone);
     const it = { code: String(r['編號']), name: (stockOf(String(r['編號'])) || {}).name || r['品名'] || '', qty: (stockOf(String(r['編號'])) || {}).qty, at: t };
-    if (f && p.col <= +f['格'] && p.lv <= +f['層']) (m[`${String(f['區']).toUpperCase()}${p.col}-${p.lv}`] = m[`${String(f['區']).toUpperCase()}${p.col}-${p.lv}`] || []).push(it);
+    if (f && p.col <= +f['格'] && p.lv <= lvAt(f, p.col)) (m[`${String(f['區']).toUpperCase()}${p.col}-${p.lv}`] = m[`${String(f['區']).toUpperCase()}${p.col}-${p.lv}`] || []).push(it);
     else loose.push(it);
   }));
   return { m, loose };
@@ -201,16 +202,17 @@ function drawIso() {
   let x0 = 0; const parts = [], pts = [];
   const poly = (ps, attrs) => { ps.forEach(p => pts.push(P(...p))); return `<polygon points="${ps.map(p => P(...p).map(v => v.toFixed(1)).join(',')).join(' ')}" ${attrs}/>`; };
   list.forEach(f => {
-    const z = String(f['區']).toUpperCase(), cols = +f['格'] || 1, lv = +f['層'] || 1, y0 = 0;
+    const z = String(f['區']).toUpperCase(), cols = +f['格'] || 1, lv = lvMax(f), y0 = 0;
     let s = `<g class="face" data-z="${esc(z)}">`;
     s += poly([[x0 - .2, y0 - .2, 0], [x0 + cols * W + .2, y0 - .2, 0], [x0 + cols * W + .2, y0 + D + .2, 0], [x0 - .2, y0 + D + .2, 0]], 'fill="var(--floor)" stroke="none"');
     for (let l = 0; l < lv; l++) for (let c = 0; c < cols; c++) {
+      if (l >= lvAt(f, c + 1)) continue;
       const x = x0 + c * W, code = `${z}${c + 1}-${l + 1}`, hl = target.has(code), full = m[code];
       s += poly([[x, y0 + D, l * H], [x + W, y0 + D, l * H], [x + W, y0 + D, (l + 1) * H], [x, y0 + D, (l + 1) * H]],
         `fill="${hl ? 'var(--cellhl)' : full ? 'var(--cellfull)' : 'var(--cell)'}" stroke="var(--line)" stroke-width="1"`);
       s += poly([[x, y0, l * H], [x + W, y0, l * H], [x + W, y0 + D, l * H], [x, y0 + D, l * H]], 'fill="var(--pole)" fill-opacity=".18" stroke="var(--pole)" stroke-opacity=".5" stroke-width=".8"');
     }
-    for (let c = 0; c <= cols; c++) for (const yy of [y0, y0 + D]) { const a = P(x0 + c * W, yy, 0), b = P(x0 + c * W, yy, lv * H); pts.push(a, b); s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="var(--pole)" stroke-width="2"/>`; }
+    for (let c = 0; c <= cols; c++) for (const yy of [y0, y0 + D]) { const a = P(x0 + c * W, yy, 0), b = P(x0 + c * W, yy, Math.max(lvAt(f, c), lvAt(f, c + 1)) * H); pts.push(a, b); s += `<line x1="${a[0].toFixed(1)}" y1="${a[1].toFixed(1)}" x2="${b[0].toFixed(1)}" y2="${b[1].toFixed(1)}" stroke="var(--pole)" stroke-width="2"/>`; }
     const t = P(x0 + cols * W / 2, y0 + D, lv * H + .7); pts.push([t[0], t[1] - 14]);
     s += `<text x="${t[0].toFixed(1)}" y="${t[1].toFixed(1)}" text-anchor="middle" font-size="14" font-weight="800" fill="${sel === z ? 'var(--steel)' : 'var(--ink)'}">${esc(z)}${sel === z ? ' ◀' : ''}</text></g>`;
     parts.push(s); x0 += cols * W + 1.6;
@@ -226,14 +228,15 @@ function drawIso() {
 function drawFront() {
   const f = sel && faceOf(sel);
   $('frontCard').hidden = !f; if (!f) return;
-  const z = String(f['區']).toUpperCase(), cols = +f['格'] || 1, lv = +f['層'] || 1, { m } = cellMap();
-  $('fTitle').textContent = `${z}（${cols} 格 × ${lv} 層）`;
+  const z = String(f['區']).toUpperCase(), cols = +f['格'] || 1, lv = lvMax(f), { m } = cellMap();
+  $('fTitle').textContent = `${z}（${cols} 格 × ${lvText(f)}）`;
   // 正面圖：鷹架管、橘色扣件；有填 📍 的格子畫一包袋子（示意，不分顏色）
   const W = Math.min(110, 330 / cols), H = 46, DX = 18, DY = -13, X0 = 34, Y0 = lv * H + 30, VW = X0 + cols * W + DX + 8;
   const P = (c, l, d = 0) => [X0 + c * W + d * DX, Y0 - l * H + d * DY];
   const pg = (pts, a) => `<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" ${a}/>`;
   let o = pg([[0, Y0], [VW, Y0], [VW, Y0 + 22], [0, Y0 + 22]], 'fill="var(--floor)"');
   for (let l = 0; l < lv; l++) for (let c = 0; c < cols; c++) {
+    if (l >= lvAt(f, c + 1)) continue;
     const code = `${z}${c + 1}-${l + 1}`, its = m[code] || [], hl = target.has(code), on = selCell === code;
     let g = `<g class="c" data-c="${code}">` + pg([P(c, l), P(c + 1, l), P(c + 1, l + 1), P(c, l + 1)], `fill="${hl ? 'var(--cellhl)' : 'transparent'}" fill-opacity="${hl ? .55 : 0}"`);
     if (its.length) {
@@ -246,10 +249,11 @@ function drawFront() {
     if (hl || on) { const t = P(c + .5, l + .78); g += `<text x="${t[0].toFixed(1)}" y="${t[1].toFixed(1)}" font-size="12" font-weight="800" text-anchor="middle" fill="var(--ink)">${code}</text>`; }
     o += g + '</g>';
   }
-  for (let l = 1; l <= lv; l++) for (const d of [1, 0]) { const a = P(0, l, d), b = P(cols, l, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="${d ? 2 : 3}" pointer-events="none"/>`; }
+  for (let c = 0; c < cols; c++) for (let l = 1; l <= lvAt(f, c + 1); l++) for (const d of [1, 0]) { const a = P(c, l, d), b = P(c + 1, l, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="${d ? 2 : 3}" pointer-events="none"/>`; }
   for (let c = 0; c <= cols; c++) {
-    for (const d of [1, 0]) { const a = P(c, 0, d), b = P(c, lv, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1] - 8}" stroke="var(--tube)" stroke-width="${d ? 2.5 : 4}" pointer-events="none"/>`; }
-    for (let l = 1; l <= lv; l++) { const a = P(c, l, 0), b = P(c, l, 1); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="2" pointer-events="none"/><rect x="${a[0] - 3}" y="${a[1] - 2}" width="6" height="5" rx="1" fill="var(--clip)" pointer-events="none"/>`; }
+    const ph = Math.max(lvAt(f, c), lvAt(f, c + 1));
+    for (const d of [1, 0]) { const a = P(c, 0, d), b = P(c, ph, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1] - 8}" stroke="var(--tube)" stroke-width="${d ? 2.5 : 4}" pointer-events="none"/>`; }
+    for (let l = 1; l <= ph; l++) { const a = P(c, l, 0), b = P(c, l, 1); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="2" pointer-events="none"/><rect x="${a[0] - 3}" y="${a[1] - 2}" width="6" height="5" rx="1" fill="var(--clip)" pointer-events="none"/>`; }
   }
   for (let l = 0; l < lv; l++) { const p = P(0, l + .5); o += `<text x="${p[0] - 5}" y="${p[1] + 4}" font-size="10" text-anchor="end" fill="var(--muted)">${l + 1}層</text>`; }
   for (let c = 0; c < cols; c++) { const p = P(c + .5, 0); o += `<text x="${p[0]}" y="${p[1] + 16}" font-size="12" font-weight="700" text-anchor="middle" fill="var(--ink)">${esc(z)}${c + 1}</text>`; }
@@ -273,6 +277,11 @@ function drawLoose() {
   $('unplacedCard').hidden = !loose.length;
   $('unplaced').innerHTML = loose.map(i => `<div class="item"><div class="nm">${esc(i.name)}<div class="code mono">${esc(i.code)}</div></div><div class="qty mono">📍 ${esc(i.at)}</div></div>`).join('');
 }
+// 層數：「5」＝每格都 5 層；「5,4,5」＝每格各自幾層（從左數）
+const lvList = f => { const a = String(f['層'] ?? '').split(/[,，、\s]+/).map(x => parseInt(x)).filter(x => x > 0); const cols = +f['格'] || 1; return Array.from({ length: cols }, (_, i) => Math.min(12, a.length ? (a[i] ?? a[a.length - 1]) : 1)); };
+const lvAt = (f, c) => lvList(f)[c - 1] || 0; // c 從 1 開始
+const lvMax = f => Math.max(...lvList(f));
+const lvText = f => { const a = lvList(f); return a.every(x => x === a[0]) ? `${a[0]} 層` : `${a.join('、')} 層`; };
 function drawAll() { drawIso(); drawChips(); drawFront(); drawLoose(); drawTodo(); drawPick(); }
 
 /* ---------- 06 庫存 ---------- */
@@ -354,7 +363,7 @@ function show(at) {
 /* ---------- 新增／修改一面 ---------- */
 function startEdit(f) {
   editing = f; $('formTitle').textContent = f ? `✎ 修改「${f['區']}」` : '＋ 新增一面';
-  $('fName').value = f ? f['區'] : ''; $('fCols').value = f ? f['格'] : 3; $('fLv').value = f ? f['層'] : 5;
+  $('fName').value = f ? f['區'] : ''; $('fCols').value = f ? f['格'] : 3; $('fLv').value = f ? lvList(f).join(',') : 5;
   $('fSave').textContent = f ? '存' : '加上去'; $('editBtns').hidden = !f;
   if (f) $('faceForm').scrollIntoView({ behavior: 'smooth', block: 'center' });
 }
@@ -362,13 +371,13 @@ $('fEdit').onclick = () => startEdit(faceOf(sel));
 $('fCancel').onclick = () => startEdit(null);
 $('faceForm').onsubmit = async e => {
   e.preventDefault();
-  const z = $('fName').value.trim().toUpperCase(), cols = Math.max(1, Math.min(30, parseInt($('fCols').value) || 1)), lv = Math.max(1, Math.min(12, parseInt($('fLv').value) || 1));
+  const z = $('fName').value.trim().toUpperCase(), cols = Math.max(1, Math.min(30, parseInt($('fCols').value) || 1)), lvs = $('fLv').value.split(/[,，、\s]+/).map(x => parseInt(x)).filter(x => x > 0).map(x => Math.min(12, x)), lv = (lvs.length > 1 && lvs.some(x => x !== lvs[0])) ? lvs.slice(0, cols).join(',') : (lvs[0] || 1);
   if (!z) return;
   const dup = faceOf(z); if (dup && dup !== editing) { $('msg').innerHTML = `<span class="bad">已經有「${esc(z)}」這一面了，要改格數請點它再按「✎ 改格數」。</span>`; return; }
   if (!pass) { $('pwBox').hidden = false; return; }
   const row = { ...(editing ? { id: editing.id } : {}), 區: z, 格: cols, 層: lv, 順序: editing ? editing['順序'] : (faces.reduce((a, f) => Math.max(a, +f['順序'] || 0), 0) + 1) };
   $('fSave').disabled = true;
-  try { faces = await api('tPut', '貨架', { row }); setLS('inv-t-rack', faces); sel = z; startEdit(null); $('msg').innerHTML = `<span class="good">✓ 「${esc(z)}」${cols} 格 × ${lv} 層 已存，大家都看得到。</span>`; drawAll(); }
+  try { faces = await api('tPut', '貨架', { row }); setLS('inv-t-rack', faces); sel = z; startEdit(null); $('msg').innerHTML = `<span class="good">✓ 「${esc(z)}」${cols} 格 × ${String(lv).replace(/,/g, '、')} 層 已存，大家都看得到。</span>`; drawAll(); }
   catch (err) { $('msg').innerHTML = `<span class="bad">沒存到：${esc(err.message)}</span>`; }
   $('fSave').disabled = false;
 };
