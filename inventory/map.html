@@ -70,6 +70,24 @@ form.row label{font-size:13px;color:var(--muted);display:block}
 @media (max-width:420px){ form.row{grid-template-columns:1fr 1fr 1fr} form.row .go{grid-column:1/-1} }
 .hits{margin-top:6px}
 .hit{display:block;width:100%;text-align:left;border:0;border-top:1px solid var(--line);background:none;padding:8px 2px}
+.prog{height:8px;background:var(--sunk);border-radius:99px;overflow:hidden;margin:6px 0}
+.prog i{display:block;height:100%;background:var(--good)}
+details.todo>summary{font-weight:700;cursor:pointer;list-style:none}
+details.todo>summary::-webkit-details-marker{display:none}
+.todo .row1{display:flex;gap:8px;align-items:center;margin:8px 0}
+.titem{display:flex;gap:8px;align-items:center;border-top:1px solid var(--line);padding:6px 0}
+.titem .nm{flex:1;min-width:0;font-size:14px}
+.titem .code{font-size:12px;color:var(--muted)}
+.titem.on{background:var(--hl);margin:0 -6px;padding:6px}
+.btn.sm{padding:4px 10px;font-size:14px}
+.pickbar{position:fixed;left:0;right:0;bottom:0;z-index:9;background:var(--bar);color:var(--bar-ink);box-shadow:0 -4px 16px rgba(0,0,0,.25)}
+.pickbar .in{max-width:720px;margin:0 auto;padding:10px 16px;display:flex;gap:8px;align-items:center}
+.pickbar .t{flex:1;min-width:0;font-size:14px;line-height:1.35}
+.pickbar .t b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pickbar button{border:1px solid rgba(255,255,255,.4);background:transparent;color:var(--bar-ink);border-radius:8px;padding:6px 10px;font-weight:700;white-space:nowrap}
+.grid.picking .cell{border-style:dashed;border-color:var(--accent)}
+.del{border:0;background:none;color:var(--bad);font-size:18px;padding:0 4px}
+.addbox{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
 .hit b{font-family:"JetBrains Mono",ui-monospace,monospace;color:var(--steel)}
 </style>
 </head>
@@ -84,6 +102,14 @@ form.row label{font-size:13px;color:var(--muted);display:block}
     <div class="hits" id="hits"></div>
   </div>
 
+  <details class="card todo" id="todoCard">
+    <summary>📋 照 06 庫存補位置　<span class="muted" id="todoSum"></span> ▾</summary>
+    <div class="prog"><i id="todoBar" style="width:0"></i></div>
+    <p class="muted" style="margin:0">點一項，再到下面的鐵架<b>點格子</b>，就放進去了，會自動跳下一項。不知道在哪就按「跳過」。</p>
+    <div class="row1"><input type="search" id="todoQ" placeholder="縮小範圍：打品名或編號"></div>
+    <div id="todoList"></div>
+  </details>
+
   <div class="card" id="isoCard">
     <svg class="iso" id="iso" role="img" aria-label="06 倉立體示意圖"></svg>
     <div class="chips" id="chips"></div>
@@ -95,6 +121,11 @@ form.row label{font-size:13px;color:var(--muted);display:block}
     <div class="grid" id="grid"></div>
     <p class="muted" style="margin:8px 0 0">藍色＝有東西、黃色＝你要找的。點格子看放了什麼。</p>
     <div class="items" id="items"></div>
+    <div class="addbox" id="addBox" hidden>
+      <b style="font-size:14px">＋ 放東西到 <span id="addCell"></span></b>
+      <input type="search" id="addQ" placeholder="打 06 的品名或編號" style="margin-top:6px">
+      <div id="addHits"></div>
+    </div>
   </div>
 
   <div class="card">
@@ -115,6 +146,7 @@ form.row label{font-size:13px;color:var(--muted);display:block}
     <div id="unplaced"></div>
   </div>
 </main>
+<div class="pickbar" id="pickBar" hidden><div class="in"><div class="t">📍 要放：<b id="pickName"></b>點鐵架上的格子放進去</div><button type="button" id="pickSkip">跳過</button><button type="button" id="pickStop">✕</button></div></div>
 
 <script src="common.js?v=7"></script>
 <script src="config.js?v=6"></script>
@@ -131,7 +163,7 @@ let pass = getLS('inv-pass', null);
 let faces = getLS('inv-t-rack', []);          // 表_貨架：區、格、層、順序
 let locs = getLS('inv-t-loc', []);            // 表_儲位：編號、位置、品名
 let inv = getLS('inv-data', null);            // 庫存（查詢頁存的）
-let sel = null, selCell = null, target = new Set(), editing = null;
+let sel = null, selCell = null, target = new Set(), editing = null, picking = null, skipped = new Set();
 
 async function api(action, table, extra) {
   const r = await fetch(API, { method: 'POST', body: JSON.stringify({ action, table, pass, ...extra }) });
@@ -202,9 +234,15 @@ function drawFront() {
       h += `<button type="button" class="cell${its.length ? ' full' : ''}${target.has(code) ? ' hl' : ''}${selCell === code ? ' sel' : ''}" data-c="${code}"><span class="cd">${code}</span>${its.length ? `<span class="n">${its.length} 樣</span>` : ''}</button>`; }
   }
   g.innerHTML = h;
-  g.querySelectorAll('.cell').forEach(b => b.onclick = () => { selCell = b.dataset.c; drawFront(); $('items').scrollIntoView({ behavior: 'smooth', block: 'nearest' }); });
+  g.classList.toggle('picking', !!picking);
+  g.querySelectorAll('.cell').forEach(b => b.onclick = () => {
+    if (picking) { const p = picking; addLoc(p.code, p.name, b.dataset.c); selCell = b.dataset.c; nextPick(p.code); return; }
+    selCell = b.dataset.c; drawFront(); $('items').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  });
   const its = selCell && selCell.startsWith(z) ? (m[selCell] || []) : null;
-  $('items').innerHTML = its == null ? '' : `<b>📍 ${esc(selCell)}</b>${its.length ? its.map(i => `<div class="item"><div class="nm">${esc(i.name)}<div class="code mono">${esc(i.code)}</div></div><div class="qty">${i.qty == null ? '' : fmt(i.qty)}</div></div>`).join('') : '<p class="muted">這格還沒有東西填這個位置。到查詢頁，06 那一行按 📍 填「' + esc(selCell) + '」就會出現在這裡。</p>'}`;
+  $('items').innerHTML = its == null ? '' : `<b>📍 ${esc(selCell)}</b>${its.length ? its.map(i => `<div class="item"><div class="nm">${esc(i.name)}<div class="code mono">${esc(i.code)}</div></div><div class="qty">${i.qty == null ? '' : fmt(i.qty)}</div><button type="button" class="del" data-code="${esc(i.code)}" title="從這格拿掉" aria-label="從這格拿掉">✕</button></div>`).join('') : '<p class="muted">這格還沒有放東西。用下面的「＋ 放東西」加進來。</p>'}`;
+  $('items').querySelectorAll('.del').forEach(b => b.onclick = () => { if (confirm(`把這樣東西從 ${selCell} 拿掉？`)) removeLoc(b.dataset.code, selCell); });
+  $('addBox').hidden = its == null || !!picking; $('addCell').textContent = selCell || '';
 }
 
 function drawChips() {
@@ -216,7 +254,62 @@ function drawLoose() {
   $('unplacedCard').hidden = !loose.length;
   $('unplaced').innerHTML = loose.map(i => `<div class="item"><div class="nm">${esc(i.name)}<div class="code mono">${esc(i.code)}</div></div><div class="qty mono">📍 ${esc(i.at)}</div></div>`).join('');
 }
-function drawAll() { drawIso(); drawChips(); drawFront(); drawLoose(); }
+function drawAll() { drawIso(); drawChips(); drawFront(); drawLoose(); drawTodo(); drawPick(); }
+
+/* ---------- 06 庫存 ---------- */
+const stock06 = () => inv && inv.rows ? inv.rows.filter(r => r[0] === WH).map(r => ({ code: r[1], name: r[2], qty: r[3] })).sort((a, b) => a.code.localeCompare(b.code)) : [];
+const locStr = code => { const r = locs.find(x => String(x['編號']) === code); return r ? String(r['位置'] || '') : ''; };
+const match = (words, i) => words.every(w => (i.code + ' ' + i.name).toLowerCase().includes(w));
+function drawTodo() {
+  const all = stock06();
+  if (!all.length) { $('todoSum').textContent = ''; $('todoList').innerHTML = '<p class="muted">這支手機還沒有 06 的庫存資料，先到查詢頁開一次。</p>'; return; }
+  const done = all.filter(i => locStr(i.code)).length;
+  $('todoSum').textContent = `已填 ${done} / ${all.length} 項`;
+  $('todoBar').style.width = (done / all.length * 100).toFixed(1) + '%';
+  const words = $('todoQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = all.filter(i => !locStr(i.code) && match(words, i)).sort((a, b) => skipped.has(a.code) - skipped.has(b.code));
+  $('todoList').innerHTML = list.slice(0, 40).map(i => `<div class="titem${picking && picking.code === i.code ? ' on' : ''}"><div class="nm">${esc(i.name)}<div class="code mono">${esc(i.code)}　${fmt(i.qty)}${skipped.has(i.code) ? '　（跳過）' : ''}</div></div><button type="button" class="btn sm" data-code="${esc(i.code)}">放位置</button></div>`).join('')
+    + (list.length > 40 ? `<p class="muted">還有 ${list.length - 40} 項，上面打字縮小範圍。</p>` : '') + (!list.length ? '<p class="muted good">✓ 這些都填好位置了。</p>' : '');
+  $('todoList').querySelectorAll('[data-code]').forEach(b => b.onclick = () => startPick(all.find(i => i.code === b.dataset.code)));
+}
+$('todoQ').oninput = drawTodo;
+function startPick(it) {
+  picking = it;
+  if (!sel && faces.length) sel = String(sortedFaces()[0]['區']).toUpperCase();
+  if (!faces.length) { picking = null; $('msg').innerHTML = '<span class="bad">先在下面「＋ 新增一面」加一面鐵架，才有格子可以點。</span>'; return; }
+  drawAll(); $('frontCard').scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function nextPick(after) {
+  const words = $('todoQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const list = stock06().filter(i => !locStr(i.code) && i.code !== after && !skipped.has(i.code) && match(words, i));
+  picking = list[0] || null; drawAll();
+}
+function drawPick() { $('pickBar').hidden = !picking; if (picking) $('pickName').textContent = `${picking.name}（${picking.code}）`; document.body.style.paddingBottom = picking ? '70px' : ''; }
+$('pickSkip').onclick = () => { if (picking) { skipped.add(picking.code); nextPick(picking.code); } };
+$('pickStop').onclick = () => { picking = null; drawAll(); };
+
+/* ---------- 存位置（跟查詢頁的 📍 同一份） ---------- */
+async function setLoc(code, name, text) {
+  if (!pass) { $('pwBox').hidden = false; return; }
+  const old = locs.find(x => String(x['編號']) === code), before = locs.slice(), now = new Date().toISOString();
+  locs = text ? (old ? locs.map(r => r === old ? { ...r, 位置: text, 時間: now } : r) : locs.concat([{ id: 'tmp', 編號: code, 倉別: WH, 位置: text, 品名: name, 時間: now }])) : locs.filter(r => r !== old);
+  drawAll();
+  try {
+    locs = text ? await api('tPut', '儲位', { row: { ...(old && old.id !== 'tmp' ? { id: old.id } : {}), 編號: code, 倉別: WH, 位置: text, 品名: name } }) : await api('tDel', '儲位', { id: old.id });
+    setLS('inv-t-loc', locs); $('msg').innerHTML = `<span class="good">✓ 📍 ${esc(text || '已清除')}：${esc(name)}</span>`;
+  } catch (e) { locs = before; $('msg').innerHTML = `<span class="bad">沒存到：${esc(e.message)}，請再試一次。</span>`; }
+  drawAll();
+}
+const tokens = code => locStr(code).split('、').map(x => x.trim()).filter(Boolean);
+function addLoc(code, name, cell) { const t = tokens(code); if (!t.includes(cell)) setLoc(code, name, t.concat([cell]).join('、')); }
+function removeLoc(code, cell) { const it = stock06().find(i => i.code === code); setLoc(code, it ? it.name : '', tokens(code).filter(x => x !== cell).join('、')); }
+$('addQ').oninput = () => {
+  const words = $('addQ').value.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  if (!words.length) { $('addHits').innerHTML = ''; return; }
+  const list = stock06().filter(i => match(words, i)).slice(0, 10);
+  $('addHits').innerHTML = list.length ? list.map(i => `<button type="button" class="hit" data-code="${esc(i.code)}">${esc(i.name)} <span class="muted mono">${esc(i.code)}</span>${locStr(i.code) ? `<br><span class="muted">現在：📍 ${esc(locStr(i.code))}</span>` : ''}</button>`).join('') : '<p class="muted">06 找不到。</p>';
+  $('addHits').querySelectorAll('.hit').forEach(b => b.onclick = () => { const it = stock06().find(i => i.code === b.dataset.code); addLoc(it.code, it.name, selCell); $('addQ').value = ''; $('addHits').innerHTML = ''; });
+};
 function selectFace(z) { sel = z; selCell = [...target].find(t => t.startsWith(z)) || null; drawAll(); $('frontCard').scrollIntoView({ behavior: 'smooth', block: 'start' }); }
 
 /* ---------- 找東西 ---------- */
