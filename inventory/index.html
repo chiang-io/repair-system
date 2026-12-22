@@ -171,6 +171,7 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .cntnote .cntdiff{color:var(--bad)}
 .locnote{margin:-2px 0 4px 36px}
 .loc{border:1px dashed var(--line);background:transparent;color:var(--muted);border-radius:8px;padding:3px 10px;font-size:14px}
+.maplink{margin-left:8px;font-size:14px;color:var(--steel);text-decoration:none;white-space:nowrap}
 .loc.on{border:1.5px solid var(--steel);color:var(--steel);background:var(--surface)}
 .loc.on b{font-size:15px}
 .oknote{font-size:13px;color:var(--good);margin:-2px 0 4px 36px}
@@ -254,6 +255,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
   <a class="hlink" href="truck.html" id="truckLink">🚚 疊車</a>
   <nav class="menu" id="menu" hidden>
     <a href="#" id="menuBig" hidden>📋<span>大盤點<small>整倉一項一項點（不常用）</small></span></a>
+    <a href="map.html">🗺️<span>06 倉示意圖<small>立體鐵架圖，看東西放在哪一格</small></span></a>
     <a href="stats.html">⚖️<span>五金出貨重量<small>出貨單明細算每天幾公斤</small></span></a>
     <a href="../">📦<span>貨櫃裝箱模擬<small>算貨櫃怎麼裝</small></span></a>
     <a href="upload.html" class="narrowonly">⬆️<span>上傳庫存報表<small>用電腦上傳 ERP 報表</small></span></a>
@@ -653,7 +655,7 @@ function cardHtml(g, sel, tokens) {
         <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}${(n => n ? `<div class="prepn">已備 ${fmt(n)}</div>` : '')(preparedTotal(g.code, s.wh))}</div>
         <div class="qty ${s.qty < 0 ? 'neg' : s.qty === 0 ? 'zero' : ''}">${fmt(s.qty)}<small>支/個</small></div>
         ${REPORT_API ? `<button class="rep pin ${pinOf(g.code, s.wh) ? 'on' : ''}" data-pin="${esc(g.code)}" data-wh="${esc(s.wh)}" aria-label="${pinOf(g.code, s.wh) ? '取消待點' : '加到待點'}">📌</button><button class="rep" data-rep="${esc(g.code)}" data-wh="${esc(s.wh)}">核對</button>` : ''}
-      </div>${s.wh === LOC_WH && REPORT_API ? `<div class="locnote"><button class="loc ${locText(g.code) ? 'on' : ''}" data-loc="${esc(g.code)}">📍 ${locText(g.code) ? `<b>${esc(locText(g.code))}</b>` : '加位置'}</button></div>` : ''}${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
+      </div>${s.wh === LOC_WH && REPORT_API ? `<div class="locnote"><button class="loc ${locText(g.code) ? 'on' : ''}" data-loc="${esc(g.code)}">📍 ${locText(g.code) ? `<b>${esc(locText(g.code))}</b>` : '加位置'}</button>${locText(g.code) ? `<a class="maplink" href="map.html?loc=${encodeURIComponent(locText(g.code))}">🗺️ 看圖</a>` : ''}</div>` : ''}${repNoteHtml(g.code, s.wh)}${(c => c ? `<div class="cntnote">盤點：${fmt(c.actual)}（${when(c.at)}）${c.actual === s.qty ? ' ✓' : `　<b class="cntdiff">${c.actual > s.qty ? '多' : '少'} ${fmt(Math.abs(c.actual - s.qty))}</b>`}</div>` : '')(counts.find(c => c.wh === s.wh && c.code === g.code))}${(o => o ? `<div class="oknote">${okHtml(o)}</div>` : '')(lastOk(s.wh, g.code))}`).join('')}
       ${neg ? '<div class="negnote">帳上是負數，實際數量請以現場為準。</div>' : ''}
       ${pickHtml(g.code)}
       ${orderHtml(g.code)}
