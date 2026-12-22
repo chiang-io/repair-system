@@ -13,18 +13,18 @@
   --bg:#e9edf0; --surface:#ffffff; --sunk:#f3f5f7; --ink:#14212b; --muted:#5a6a76; --line:#cfd7dd;
   --accent:#f2a900; --accent-ink:#1a1400; --steel:#1f5f8b; --good:#1d7a4c; --warn:#a85b00; --bad:#b3261e;
   --hl:#fff1c2; --bar:#16354d; --bar-ink:#ffffff;
-  --floor:#dfe5e9; --pole:#4b5966; --cell:#ffffff; --cellfull:#cfe3f3; --cellhl:#ffd84d; color-scheme:light;
+  --floor:#dfe5e9; --pole:#4b5966; --cell:#ffffff; --cellfull:#cfe3f3; --cellhl:#ffd84d; --tube:#9aa3aa; --clip:#e2672a; --bag:#eceeef; --bagline:#9aa1a6; --pallet:#c3c8cc; color-scheme:light;
 }
 @media (prefers-color-scheme: dark){:root:not([data-theme="light"]){
   --bg:#0e161c; --surface:#16212a; --sunk:#111b22; --ink:#e2e9ee; --muted:#8fa0ad; --line:#2a3a46;
   --accent:#f5b81f; --accent-ink:#1a1400; --steel:#6fa8d6; --good:#4fc48a; --warn:#f0a040; --bad:#f2786f;
   --hl:#3d3418; --bar:#0b1d2a; --bar-ink:#e2e9ee;
-  --floor:#1a252e; --pole:#9fb0bd; --cell:#1f2c36; --cellfull:#24445e; --cellhl:#e0a800; color-scheme:dark }}
+  --floor:#1a252e; --pole:#9fb0bd; --cell:#1f2c36; --cellfull:#24445e; --cellhl:#e0a800; --tube:#7d8a95; --clip:#e2672a; --bag:#3a4a56; --bagline:#6b7c89; --pallet:#4a5862; color-scheme:dark }}
 :root[data-theme="dark"]{
   --bg:#0e161c; --surface:#16212a; --sunk:#111b22; --ink:#e2e9ee; --muted:#8fa0ad; --line:#2a3a46;
   --accent:#f5b81f; --accent-ink:#1a1400; --steel:#6fa8d6; --good:#4fc48a; --warn:#f0a040; --bad:#f2786f;
   --hl:#3d3418; --bar:#0b1d2a; --bar-ink:#e2e9ee;
-  --floor:#1a252e; --pole:#9fb0bd; --cell:#1f2c36; --cellfull:#24445e; --cellhl:#e0a800; color-scheme:dark }
+  --floor:#1a252e; --pole:#9fb0bd; --cell:#1f2c36; --cellfull:#24445e; --cellhl:#e0a800; --tube:#7d8a95; --clip:#e2672a; --bag:#3a4a56; --bagline:#6b7c89; --pallet:#4a5862; color-scheme:dark }
 *{box-sizing:border-box}
 [hidden]{display:none!important}
 body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.6 "Noto Sans TC",system-ui,sans-serif}
@@ -50,7 +50,9 @@ input[type=text],input[type=number],input[type=password],input[type=search]{bord
 .chip.on{background:var(--steel);border-color:var(--steel);color:#fff}
 .fronthead{display:flex;align-items:center;gap:8px;flex-wrap:wrap}
 .fronthead h2{margin:0;font-size:18px;flex:1}
-.grid{display:grid;gap:4px;margin-top:10px}
+.grid{margin-top:10px}
+.facesvg{display:block;width:100%;height:auto;touch-action:manipulation}
+.facesvg .c{cursor:pointer}
 .cell{min-height:52px;border:1px solid var(--line);border-radius:6px;background:var(--cell);padding:2px 4px;text-align:left;font-size:12px;line-height:1.3;display:flex;flex-direction:column;justify-content:space-between}
 .cell .cd{font-family:"JetBrains Mono",ui-monospace,monospace;color:var(--muted);font-size:11px}
 .cell .n{font-weight:700;font-size:13px}
@@ -85,7 +87,7 @@ details.todo>summary::-webkit-details-marker{display:none}
 .pickbar .t{flex:1;min-width:0;font-size:14px;line-height:1.35}
 .pickbar .t b{display:block;font-size:15px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pickbar button{border:1px solid rgba(255,255,255,.4);background:transparent;color:var(--bar-ink);border-radius:8px;padding:6px 10px;font-weight:700;white-space:nowrap}
-.grid.picking .cell{border-style:dashed;border-color:var(--accent)}
+
 .del{border:0;background:none;color:var(--bad);font-size:18px;padding:0 4px}
 .addbox{margin-top:10px;border-top:1px dashed var(--line);padding-top:8px}
 .hit b{font-family:"JetBrains Mono",ui-monospace,monospace;color:var(--steel)}
@@ -119,7 +121,7 @@ details.todo>summary::-webkit-details-marker{display:none}
   <div class="card" id="frontCard" hidden>
     <div class="fronthead"><h2 id="fTitle"></h2><button class="btn ghost" id="fEdit" type="button">✎ 改格數</button></div>
     <div class="grid" id="grid"></div>
-    <p class="muted" style="margin:8px 0 0">藍色＝有東西、黃色＝你要找的。點格子看放了什麼。</p>
+    <p class="muted" style="margin:8px 0 0">有袋子＝有填 📍 的東西、黃框＝你要找的。點格子看放了什麼。</p>
     <div class="items" id="items"></div>
     <div class="addbox" id="addBox" hidden>
       <b style="font-size:14px">＋ 放東西到 <span id="addCell"></span></b>
@@ -226,16 +228,33 @@ function drawFront() {
   $('frontCard').hidden = !f; if (!f) return;
   const z = String(f['區']).toUpperCase(), cols = +f['格'] || 1, lv = +f['層'] || 1, { m } = cellMap();
   $('fTitle').textContent = `${z}（${cols} 格 × ${lv} 層）`;
-  const g = $('grid'); g.style.gridTemplateColumns = `28px repeat(${cols}, minmax(0, 1fr))`;
-  let h = '<div></div>' + Array.from({ length: cols }, (_, c) => `<div class="colh">${esc(z)}${c + 1}</div>`).join('');
-  for (let l = lv; l >= 1; l--) {
-    h += `<div class="lvl">${l}層</div>`;
-    for (let c = 1; c <= cols; c++) { const code = `${z}${c}-${l}`, its = m[code] || [];
-      h += `<button type="button" class="cell${its.length ? ' full' : ''}${target.has(code) ? ' hl' : ''}${selCell === code ? ' sel' : ''}" data-c="${code}"><span class="cd">${code}</span>${its.length ? `<span class="n">${its.length} 樣</span>` : ''}</button>`; }
+  // 正面圖：鷹架管、橘色扣件；有填 📍 的格子畫一包袋子（示意，不分顏色）
+  const W = Math.min(110, 330 / cols), H = 46, DX = 18, DY = -13, X0 = 34, Y0 = lv * H + 30, VW = X0 + cols * W + DX + 8;
+  const P = (c, l, d = 0) => [X0 + c * W + d * DX, Y0 - l * H + d * DY];
+  const pg = (pts, a) => `<polygon points="${pts.map(p => p.map(v => v.toFixed(1)).join(',')).join(' ')}" ${a}/>`;
+  let o = pg([[0, Y0], [VW, Y0], [VW, Y0 + 22], [0, Y0 + 22]], 'fill="var(--floor)"');
+  for (let l = 0; l < lv; l++) for (let c = 0; c < cols; c++) {
+    const code = `${z}${c + 1}-${l + 1}`, its = m[code] || [], hl = target.has(code), on = selCell === code;
+    let g = `<g class="c" data-c="${code}">` + pg([P(c, l), P(c + 1, l), P(c + 1, l + 1), P(c, l + 1)], `fill="${hl ? 'var(--cellhl)' : 'transparent'}" fill-opacity="${hl ? .55 : 0}"`);
+    if (its.length) {
+      const base = l > 0 ? l + .18 : l;
+      if (l > 0) g += pg([P(c + .05, l), P(c + .95, l), P(c + .95, base), P(c + .05, base)], 'fill="var(--pallet)"');
+      for (const d of [.7, .15]) { const pts = []; for (let i = 0; i < 22; i++) { const a = Math.PI * i / 21; pts.push(P(c + .5 + Math.cos(a) * .43, base + Math.sin(a) * .5, d)); } g += pg(pts, 'fill="var(--bag)" stroke="var(--bagline)" stroke-width=".8"'); }
+      const t = P(c + .5, base + .2); g += `<text x="${t[0].toFixed(1)}" y="${t[1].toFixed(1)}" font-size="11" font-weight="700" text-anchor="middle" fill="var(--ink)">${its.length} 樣</text>`;
+    }
+    if (hl || on || picking) g += pg([P(c, l), P(c + 1, l), P(c + 1, l + 1), P(c, l + 1)], `fill="none" stroke="${hl ? 'var(--accent)' : on ? 'var(--steel)' : 'var(--accent)'}" stroke-width="${hl || on ? 3 : 1.2}"${picking && !hl && !on ? ' stroke-dasharray="4 3"' : ''}`);
+    if (hl || on) { const t = P(c + .5, l + .78); g += `<text x="${t[0].toFixed(1)}" y="${t[1].toFixed(1)}" font-size="12" font-weight="800" text-anchor="middle" fill="var(--ink)">${code}</text>`; }
+    o += g + '</g>';
   }
-  g.innerHTML = h;
-  g.classList.toggle('picking', !!picking);
-  g.querySelectorAll('.cell').forEach(b => b.onclick = () => {
+  for (let l = 1; l <= lv; l++) for (const d of [1, 0]) { const a = P(0, l, d), b = P(cols, l, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="${d ? 2 : 3}" pointer-events="none"/>`; }
+  for (let c = 0; c <= cols; c++) {
+    for (const d of [1, 0]) { const a = P(c, 0, d), b = P(c, lv, d); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1] - 8}" stroke="var(--tube)" stroke-width="${d ? 2.5 : 4}" pointer-events="none"/>`; }
+    for (let l = 1; l <= lv; l++) { const a = P(c, l, 0), b = P(c, l, 1); o += `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="var(--tube)" stroke-width="2" pointer-events="none"/><rect x="${a[0] - 3}" y="${a[1] - 2}" width="6" height="5" rx="1" fill="var(--clip)" pointer-events="none"/>`; }
+  }
+  for (let l = 0; l < lv; l++) { const p = P(0, l + .5); o += `<text x="${p[0] - 5}" y="${p[1] + 4}" font-size="10" text-anchor="end" fill="var(--muted)">${l + 1}層</text>`; }
+  for (let c = 0; c < cols; c++) { const p = P(c + .5, 0); o += `<text x="${p[0]}" y="${p[1] + 16}" font-size="12" font-weight="700" text-anchor="middle" fill="var(--ink)">${esc(z)}${c + 1}</text>`; }
+  const g = $('grid'); g.innerHTML = `<svg class="facesvg" viewBox="0 ${(Y0 - lv * H + DY - 12).toFixed(0)} ${VW.toFixed(0)} ${(lv * H - DY + 36).toFixed(0)}" role="img" aria-label="${esc(z)} 正面圖">${o}</svg>`;
+  g.querySelectorAll('.c').forEach(b => b.onclick = () => {
     if (picking) { const p = picking; addLoc(p.code, p.name, b.dataset.c); selCell = b.dataset.c; nextPick(p.code); return; }
     selCell = b.dataset.c; drawFront(); $('items').scrollIntoView({ behavior: 'smooth', block: 'nearest' });
   });
