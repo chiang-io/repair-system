@@ -256,6 +256,43 @@ async function readOrderPdf(buf) {
   }
   return parseOrderPdf(pages);
 }
+// Excel 版：欄位用標題那一列「出貨日、訂單單號、客戶、品名、數量、備註」的位置來找。
+// ERP 匯出的 Excel 換頁後，品名和數量常常不在同一列（數量晚一兩列），所以先記住品名，等下一個數量再配對；
+// 同一列有出貨日的，先開新的出貨日再配數量（跟 PDF 一樣，數量算在新的那天）。
+function parseOrderRows(rows) {
+  const orders = []; let cur = null, col = null, printDate = '', pend = null;
+  const txt = v => String(v ?? '').trim();
+  for (const r of rows) {
+    const cells = r.map(txt);
+    const li = cells.findIndex(c => /列印日期/.test(c));
+    if (li >= 0) { const d = cells.slice(li).join(' ').match(/(\d{4})\/(\d{1,2})\/(\d{1,2})/); if (d) printDate = `${d[1]}-${d[2].padStart(2, '0')}-${d[3].padStart(2, '0')}`; }
+    const f = re => cells.findIndex(c => re.test(c.replace(/\s+/g, '')));
+    if (f(/^出貨日/) >= 0 && f(/^品名/) >= 0) {   // 標題列（每頁都有一次）
+      if (!col) col = { date: f(/^出貨日/), no: f(/單號/), cust: f(/^客戶/), name: f(/^品名/), qty: f(/^數量/), rem: f(/^備註/) };
+      continue;
+    }
+    if (!col) continue;
+    const at = k => col[k] >= 0 ? cells[col[k]] || '' : '';
+    const ds = at('date'), no = at('no'), cust = at('cust'), nm = at('name').replace(/\s+/g, ' ').trim(), qs = at('qty').replace(/,/g, ''), rem = at('rem');
+    if (/^\d{4}\/\d{1,2}\/\d{1,2}$/.test(ds)) {
+      const [y, m, d] = ds.split('/'), date = `${y}-${m.padStart(2, '0')}-${d.padStart(2, '0')}`;
+      const same = !no && !cust && cur;   // 同一張訂單不同出貨日：沿用上一行的客戶
+      cur = { date, cust: same ? cur.cust : cust, type: same ? cur.type : '', lines: [] }; orders.push(cur);
+    }
+    if (!cur) continue;
+    if (rem && !cur.type) cur.type = /租/.test(rem) ? '租賃' : /買賣/.test(rem) ? '買賣' : '';
+    if (nm) pend = nm;
+    if (/^-?\d+(\.\d+)?$/.test(qs)) { if (pend) cur.lines.push({ name: pend, qty: +qs }); pend = null; }   // 沒有品名的數量（ERP 漏印）就不算
+  }
+  return { orders: orders.filter(o => o.lines.length), date: printDate };
+}
+async function readOrderXls(buf) {
+  await loadScript(XLSX_URL);
+  const wb = XLSX.read(buf, { type: 'array' });
+  let all = [];
+  for (const n of wb.SheetNames) all = all.concat(XLSX.utils.sheet_to_json(wb.Sheets[n], { header: 1, raw: false, defval: '' }));
+  return parseOrderRows(all);
+}
 // 品名 → 可能的產品編號（完全一樣優先；否則一邊是另一邊的開頭，例如庫存多了「熱浸」）
 const normName = s => String(s).normalize('NFKC').replace(/\s+/g, '').toLowerCase();
 function matchOrderNames(names, rows) {

@@ -113,12 +113,12 @@ footer{color:var(--muted);font-size:13px;padding:10px 0 40px}
 
   <section class="step" id="ordBox">
     <h2>受訂未出（手機上看哪家要出貨）</h2>
-    <p class="muted">把 ERP 的「客戶受訂未出表」存成 PDF 上傳。手機查詢時，品項下面會列出哪幾家要出貨（出貨日、客戶、數量）。客戶名稱只存在公司的 Google 試算表，不會放到網站上。每次上傳會整份換掉舊的。</p>
+    <p class="muted">把 ERP 的「客戶受訂未出表」存成 PDF 或 Excel 上傳。手機查詢時，品項下面會列出哪幾家要出貨（出貨日、客戶、數量）。客戶名稱只存在公司的 Google 試算表，不會放到網站上。每次上傳會整份換掉舊的。</p>
     <p class="muted" id="ordNow"></p>
     <div class="drop" id="ordDrop">
-      <p>把 <b>PDF</b> 拖到這裡，或</p>
+      <p>把 <b>PDF</b> 或 <b>Excel</b> 拖到這裡，或</p>
       <button class="btn" id="ordPick" type="button">選擇檔案</button>
-      <input type="file" id="ordFile" accept=".pdf,application/pdf" hidden>
+      <input type="file" id="ordFile" accept=".pdf,.xls,.xlsx,application/pdf" hidden>
     </div>
     <div id="ordResult"></div>
     <div id="ordUpBox" hidden style="margin-top:12px">
@@ -139,7 +139,7 @@ footer{color:var(--muted);font-size:13px;padding:10px 0 40px}
   </footer>
 </main>
 
-<script src="common.js?v=7"></script>
+<script src="common.js?v=8"></script>
 <script src="config.js?v=6"></script>
 <script>
 'use strict';
@@ -287,8 +287,9 @@ ordStatus();
 async function ordLoad(f) {
   $('ordResult').innerHTML = '<p>讀取中…</p>'; $('ordUpBox').hidden = true; ordParsed = null;
   try {
-    if (!/\.pdf$/i.test(f.name)) throw new Error('請選 PDF 檔');
-    const r = await readOrderPdf(new Uint8Array(await f.arrayBuffer()));
+    if (!/\.(pdf|xlsx?)$/i.test(f.name)) throw new Error('請選 PDF 或 Excel 檔');
+    const buf = new Uint8Array(await f.arrayBuffer());
+    const r = /\.pdf$/i.test(f.name) ? await readOrderPdf(buf) : await readOrderXls(buf);
     if (!r.orders.length) { $('ordResult').innerHTML = '<p class="msg bad">這個檔案裡找不到訂單。請確認是「客戶受訂未出表」。</p>'; return; }
     ordParsed = r;
     const lines = r.orders.reduce((a, o) => a + o.lines.length, 0), custs = new Set(r.orders.map(o => o.cust)).size;
