@@ -146,6 +146,8 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .cfold{border:none;background:none;color:var(--ink);font:inherit;font-weight:700;padding:4px 2px;text-align:left;cursor:pointer}
 .cgroup .small{padding:5px 10px;font-size:13px}
 .pedit{border:none;background:none;padding:2px 6px;font-size:15px;cursor:pointer}
+.pmove{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:0 8px;font-size:13px;line-height:24px;margin-left:4px;cursor:pointer}
+.pmove:disabled{opacity:.3}
 #mainView.counting .sticky .search,#mainView.counting #whToggle,#mainView.counting #whPanel{display:none!important}
 #mainView.counting .tabs{margin-top:0}
 .crow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:9px 12px;margin:6px 0}
@@ -470,6 +472,15 @@ let data = store.get('inv-data', null);     // {date, dateSource, file, uploaded
 let pass = store.get('inv-pass', null);     // 公司密碼（只存在這支手機）
 let picks = store.get('inv-picks-shared', []); // 共用備料（未清掉的），先用上次抓到的顯示：[{id, at, customer, code, name, qty, done}]
 let picksOk = true;
+// 備料清單客戶順序（大家共用）：存在「表_備料排序」一列，順序欄是用換行分開的客戶名稱；沒排過的新客戶放最上面
+let sortRows = store.get('inv-t-psort', []);
+const custOrder = () => String((sortRows[0] || {})['順序'] || '').split('\n').filter(x => x !== '');
+async function saveCustOrder(list) {
+  const old = sortRows[0], before = sortRows.slice();
+  sortRows = [{ ...(old || {}), 順序: list.join('\n') }]; renderPick();
+  try { setTable('備料排序', await tApi('tPut', '備料排序', { row: { ...(old && old.id ? { id: old.id } : {}), 順序: list.join('\n') } })); }
+  catch (e) { sortRows = before; renderPick(); toast('順序沒存到，請再試一次'); }
+}
 let pickOpen = new Set(store.get('inv-pick-open', []));   // 展開的客戶（每支手機各自記住）
 let pickLast = store.get('inv-pick-last', null);           // 最近加入的客戶：排最上面、自動展開                           // Google 那邊的程式有沒有支援備料（舊版沒有）
 let reports = store.get('inv-reports-shared', []); // 共用回報（未處理的），先用上次抓到的顯示：[{id, code, name, wh, sys, actual, reason, note, at, dataDate}]
@@ -966,11 +977,13 @@ function renderPick() {
   } else {
     const groups = new Map();
     picks.forEach(p => { const k = p.customer || ''; if (!groups.has(k)) groups.set(k, []); groups.get(k).push(p); });
-    // 最近加入的那一家排最上面
-    const ordered = [...groups].sort((a, b) => (b[0] === pickLast) - (a[0] === pickLast));
+    // 照大家排好的順序；還沒排過的（新加的）放最上面
+    const ord = custOrder(), idx = k => { const i = ord.indexOf(k || '未填客戶'); return i < 0 ? -1 : i; };
+    const ordered = [...groups].sort((a, b) => idx(a[0]) - idx(b[0]));
+    const custNames = ordered.map(([c]) => c || '未填客戶');
     v.innerHTML = head + ordered.map(([cust, list]) => {
       const done = list.filter(p => p.done).length, open = pickOpen.has(cust);
-      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
+      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><button class="pmove" data-mv="-1" data-cust="${esc(cust || '未填客戶')}" aria-label="往上移" ${ordered[0][0] === cust ? 'disabled' : ''}>▲</button><button class="pmove" data-mv="1" data-cust="${esc(cust || '未填客戶')}" aria-label="往下移" ${ordered[ordered.length - 1][0] === cust ? 'disabled' : ''}>▼</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
         ${done && open ? `<button class="btn ghost small" data-clear="${esc(cust)}">清掉已出貨的</button>` : ''}</div>` +
         (!open ? '' : list.map(p => `
         <article class="card pick ${p.done ? 'done' : ''}">
@@ -1002,12 +1015,19 @@ function renderPick() {
       pickAction({ action: 'pickSet', id, status: '清掉' });
       toast('已刪除', '復原', () => pickAction({ action: 'pickSet', id, status: p.done ? '已備' : '未備' }));
     });
+    v.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
+      const list = custNames.slice(), i = list.indexOf(b.dataset.cust), j = i + +b.dataset.mv;
+      if (i < 0 || j < 0 || j >= list.length) return;
+      [list[i], list[j]] = [list[j], list[i]];
+      saveCustOrder([...list, ...custOrder().filter(c => !list.includes(c))].slice(0, 200));
+    });
     v.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => {
       const from = b.dataset.rename;
       const to = (prompt(`把「${from || '未填客戶'}」改成什麼名字？\n（這個客戶底下的品項會一起改）`, from) || '').trim();
       if (!to || to === from) return;
       if (pickOpen.has(from)) { pickOpen.delete(from); pickOpen.add(to); store.set('inv-pick-open', [...pickOpen]); }
       if (pickLast === from) { pickLast = to; store.set('inv-pick-last', to); }
+      { const o = custOrder(); if (o.includes(from || '未填客戶')) saveCustOrder(o.map(c => c === (from || '未填客戶') ? to : c)); }
       pickAction({ action: 'pickRename', from, to }, `已改成「${to}」`, 4);
       store.set('inv-customers', [to, ...store.get('inv-customers', []).filter(c => c !== to && c !== from)].slice(0, 20));
       store.set('inv-customers-hidden', [...new Set([...store.get('inv-customers-hidden', []).filter(c => c !== to), ...(from ? [from] : [])])]);
@@ -1104,10 +1124,11 @@ function setTable(table, rows) {
   if (table === '待點') { pinRows = rows; store.set('inv-t-pin', rows); }
   if (table === '受訂') { orderRows = rows; store.set('inv-t-order', rows); }
   if (table === '儲位') { locRows = rows; store.set('inv-t-loc', rows); }
+  if (table === '備料排序') { sortRows = rows; store.set('inv-t-psort', rows); }
 }
 async function loadTables() {
   try {
-    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位'];
+    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位', '備料排序'];
     const res = await Promise.all(names.map(t => tApi('tList', t)));
     names.forEach((t, i) => setTable(t, res[i]));
     if (tab === 'pick') renderPick(); else if (tab === 'count') renderCount(); else if (tab === 'search') renderSearch();
