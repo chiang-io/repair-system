@@ -1016,7 +1016,7 @@ function renderPick() {
           <button class="del" data-del="${esc(p.id)}" aria-label="刪除這筆">×</button>
         </article>`).join('')) + '</section>';
     }).join('') + `
-    <div class="actions"><button class="btn primary" id="copyPick">複製全部（貼到 LINE）</button></div>`;
+    <div class="actions"><button class="btn primary" id="copyPick">⬇ 匯出 Excel</button></div>`;
     v.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => {
       const c = b.dataset.fold; pickOpen.has(c) ? pickOpen.delete(c) : pickOpen.add(c);
       store.set('inv-pick-open', [...pickOpen]); renderPick();
@@ -1085,11 +1085,59 @@ function renderPick() {
       picks = picks.filter(x => !(x.done && (x.customer || '') === cust)); savePicks(); renderPick();
       pickAction({ action: 'pickClearReady', customer: cust }, '已清掉備好的');
     });
+    // 匯出 Excel：照畫面上的客戶順序，一家一區（客戶格上下合併），有框線、標題列，印出來是 A4 橫的一頁寬
     $('copyPick').onclick = async () => {
-      const text = '備料清單\n' + [...groups].map(([cust, list]) => `【${cust || '未填客戶'}】\n` +
-        list.map((p, i) => `${i + 1}. ${p.name}\n   ${p.code}　${pickWh(p) ? `${pickWh(p)}${whLabel(pickWh(p))}　` : ''}已備 ${fmt(preparedOf(p))}${p.done ? '（已出貨）' : ''}`).join('\n')).join('\n\n');
-      try { await navigator.clipboard.writeText(text); toast('已複製，可以貼到 LINE'); }
-      catch (e) { prompt('請長按複製：', text); }
+      const btn = $('copyPick'); btn.disabled = true; btn.textContent = '準備中…';
+      try {
+        await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
+        const now = new Date(), pad = n => String(n).padStart(2, '0');
+        const stamp = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
+        const md = iso => { const d = new Date(iso); return isNaN(d) ? '' : `${d.getMonth() + 1}/${d.getDate()}`; };
+        const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
+          pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .3, footer: .3 } },
+          views: [{ state: 'frozen', ySplit: 3 }] });
+        ws.columns = [{ width: 18 }, { width: 40 }, { width: 24 }, { width: 13 }, { width: 11 }, { width: 10 }, { width: 9 }];
+        const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
+        const box = { top: thin, left: thin, bottom: thin, right: thin };
+        ws.mergeCells('A1:G1');
+        Object.assign(ws.getCell('A1'), { value: `備料清單　（匯出 ${stamp}，共 ${ordered.length} 家）`, font: { ...font, size: 16, bold: true } });
+        ws.getRow(1).height = 28;
+        const head = ws.getRow(3); head.values = ['客戶', '品名', '編號', '倉別', '已備數量', '加入日期', '出貨'];
+        head.height = 22;
+        head.eachCell(c => { c.font = { ...font, bold: true, color: { argb: 'FFFFFFFF' } }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FF1F4E6B' } }; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = box; });
+        let r = 4, total = 0;
+        ordered.forEach(([cust, list], gi) => {
+          const r0 = r, shade = gi % 2 ? 'FFF3F6F8' : 'FFFFFFFF';
+          list.forEach(p => {
+            const q = preparedOf(p); total += q || 0;
+            const row = ws.getRow(r);
+            row.values = [cust || '未填客戶', p.name, p.code, pickWh(p) ? `${pickWh(p)} ${whLabel(pickWh(p))}` : '', q, md(p.at), p.done ? '已出貨' : ''];
+            row.height = 20;
+            for (let ci = 1; ci <= 7; ci++) {
+              const c = row.getCell(ci);
+              c.font = { ...font, ...(ci === 3 ? { name: 'Consolas', size: 11 } : {}), ...(p.done ? { color: { argb: 'FF8A949C' } } : {}) };
+              c.border = box; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: shade } };
+              c.alignment = { vertical: 'middle', horizontal: ci === 5 ? 'right' : ci >= 4 ? 'center' : 'left', wrapText: ci === 2 };
+            }
+            row.getCell(5).numFmt = '#,##0.##';
+            r++;
+          });
+          if (list.length > 1) ws.mergeCells(r0, 1, r - 1, 1);
+          const c = ws.getCell(r0, 1); c.font = { ...font, bold: true }; c.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
+        });
+        const tr = ws.getRow(r); tr.values = ['', '', '', '合計', total, '', ''];
+        tr.height = 22;
+        [4, 5].forEach(ci => { const c = tr.getCell(ci); c.font = { ...font, bold: true }; c.border = box; c.alignment = { vertical: 'middle', horizontal: ci === 5 ? 'right' : 'center' }; c.fill = { type: 'pattern', pattern: 'solid', fgColor: { argb: 'FFFFF2CC' } }; });
+        tr.getCell(5).numFmt = '#,##0.##';
+        ws.headerFooter.oddFooter = '&C第 &P / &N 頁';
+        ws.pageSetup.printTitlesRow = '3:3';
+        const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
+        const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+        a.download = `備料清單_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.xlsx`;
+        document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+        toast('已匯出 Excel');
+      } catch (e) { console.error(e); toast('匯出失敗，請確認有網路再試一次'); }
+      btn.disabled = false; btn.textContent = '⬇ 匯出 Excel';
     };
   }
   $('pickReload').onclick = () => loadReports(true);
