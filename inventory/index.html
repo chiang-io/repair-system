@@ -241,6 +241,7 @@ dialog .sys{background:var(--sunk);border-radius:10px;padding:8px 12px;margin:10
 dialog label.f{display:block;font-size:14px;color:var(--muted);margin:10px 0 4px}
 dialog input[type=number],dialog input[type=text]{width:100%;height:48px;border:1.5px solid var(--line);border-radius:10px;background:var(--sunk);padding:0 12px;font-size:18px}
 dialog input:focus{outline:none;border-color:var(--steel)}
+dialog select{width:100%;height:44px;border:1.5px solid var(--line);border-radius:10px;background:var(--card);padding:0 10px;font-size:16px;margin-top:8px}
 dialog .chips{margin-top:0}
 dialog .live{font-size:14px;margin-top:6px;min-height:1.5em}
 dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
@@ -374,6 +375,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <label class="f" for="pickCust">給哪個客戶（選填）</label>
     <input id="pickCust" type="text" list="custList" autocomplete="off" placeholder="客戶名稱">
     <datalist id="custList"></datalist>
+    <select id="pickOrd" aria-label="從受訂未出選客戶" hidden></select>
     <div class="chips" id="custChips" style="margin-top:8px"></div>
     <div class="live" id="pickLive"></div>
     <div class="btnrow">
@@ -892,6 +894,19 @@ function renderCustChips() {
     renderCustChips(); markCust(); toast(`已刪掉「${c}」`);
   });
 }
+// 從受訂未出選客戶：先列有訂這個品項的（出貨日、數量），再列其他有受訂的客戶
+function drawOrdSelect(code) {
+  const rep = unpackOrders(orderRows), sel = $('pickOrd');
+  if (!rep || !rep.orders.length) { sel.hidden = true; return; }
+  const mine = ordersOf(code), mineC = new Set(mine.map(o => o.cust));
+  const others = [...new Set(rep.orders.map(o => o.cust).filter(c => c && !mineC.has(c)))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const md = d => String(d).slice(5).replace('-', '/');
+  sel.innerHTML = `<option value="">📋 從受訂未出選客戶…</option>`
+    + (mine.length ? `<optgroup label="有訂這個品項">${mine.map(o => `<option value="${esc(o.cust)}">${esc(o.cust)}　${md(o.date)} 要 ${fmt(o.qty)}</option>`).join('')}</optgroup>` : '')
+    + (others.length ? `<optgroup label="其他受訂客戶">${others.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</optgroup>` : '');
+  sel.hidden = false; sel.value = '';
+  sel.onchange = () => { if (sel.value) { $('pickCust').value = sel.value; markCust(); } };
+}
 let pickTarget = null;
 function openPick(code) {
   const g = index.groups.find(x => x.code === code); if (!g) return;
@@ -909,6 +924,7 @@ function openPick(code) {
   $('pickStock').textContent = '庫存：' + stockText(code);
   $('pickQty').value = ''; $('pickLive').textContent = '';
   renderCustChips();
+  drawOrdSelect(code);
   markCust();
   $('pickDlg').showModal();
   $('pickQty').focus();
