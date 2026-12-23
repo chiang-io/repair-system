@@ -1091,20 +1091,16 @@ function renderPick() {
       try {
         await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
         const now = new Date(), pad = n => String(n).padStart(2, '0');
-        const stamp = `${now.getFullYear()}/${pad(now.getMonth() + 1)}/${pad(now.getDate())} ${pad(now.getHours())}:${pad(now.getMinutes())}`;
         const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
           pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .3, footer: .3 } },
-          views: [{ state: 'frozen', ySplit: 3 }] });
+          views: [{ state: 'frozen', ySplit: 1 }] });
         ws.columns = [{ width: 18 }, { width: 52 }, { width: 8 }, { width: 11 }];
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin }, thick = { style: 'medium', color: { argb: 'FF000000' } };
-        ws.mergeCells('A1:D1');
-        Object.assign(ws.getCell('A1'), { value: `備料清單　（匯出 ${stamp}，共 ${ordered.length} 家）`, font: { ...font, size: 16 } });
-        ws.getRow(1).height = 28;
-        const head = ws.getRow(3); head.values = ['客戶', '品名', '倉別', '已備數量'];
+        const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量'];
         head.height = 22;
         head.eachCell(c => { c.font = { ...font }; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
-        let r = 4, total = 0;
+        let r = 2, total = 0;
         ordered.forEach(([cust, list], gi) => {
           const r0 = r;
           list.forEach(p => {
@@ -1167,7 +1163,7 @@ function renderPick() {
           r += 1;
         });
         ws.headerFooter.oddFooter = '&C第 &P / &N 頁';
-        ws.pageSetup.printTitlesRow = '3:3';
+        ws.pageSetup.printTitlesRow = '1:1';
         const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = `備料清單_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.xlsx`;
