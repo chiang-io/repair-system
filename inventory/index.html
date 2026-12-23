@@ -1096,7 +1096,7 @@ function renderPick() {
         const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
           pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .3, footer: .3 } },
           views: [{ state: 'frozen', ySplit: 3 }] });
-        ws.columns = [{ width: 18 }, { width: 46 }, { width: 13 }, { width: 11 }, { width: 10 }, { width: 9 }];
+        ws.columns = [{ width: 18 }, { width: 50 }, { width: 8 }, { width: 11 }, { width: 10 }, { width: 9 }];
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin };
         ws.mergeCells('A1:F1');
@@ -1111,7 +1111,7 @@ function renderPick() {
           list.forEach(p => {
             const q = preparedOf(p); total += q || 0;
             const row = ws.getRow(r);
-            row.values = [cust || '未填客戶', p.name, pickWh(p) ? `${pickWh(p)} ${whLabel(pickWh(p))}` : '', q, md(p.at), p.done ? '已出貨' : ''];
+            row.values = [cust || '未填客戶', p.name, pickWh(p) || '', q, md(p.at), p.done ? '已出貨' : ''];
             row.height = 20;
             for (let ci = 1; ci <= 6; ci++) {
               const c = row.getCell(ci);
