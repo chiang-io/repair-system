@@ -146,8 +146,8 @@ mark{background:var(--hl);color:inherit;border-radius:3px;padding:0 1px}
 .cfold{border:none;background:none;color:var(--ink);font:inherit;font-weight:700;padding:4px 2px;text-align:left;cursor:pointer}
 .cgroup .small{padding:5px 10px;font-size:13px}
 .pedit{border:none;background:none;padding:2px 6px;font-size:15px;cursor:pointer}
-.pmove{border:1px solid var(--line);background:var(--card);color:var(--ink);border-radius:6px;padding:0 8px;font-size:13px;line-height:24px;margin-left:4px;cursor:pointer}
-.pmove:disabled{opacity:.3}
+.pgrip{border:none;background:none;color:var(--muted);font-size:20px;line-height:1;padding:4px 6px 4px 0;cursor:grab;touch-action:none;user-select:none;-webkit-user-select:none}
+.cwrap.dragging{opacity:.85;background:var(--sunk);border-radius:10px;box-shadow:0 4px 14px rgba(0,0,0,.18);position:relative;z-index:2}
 #mainView.counting .sticky .search,#mainView.counting #whToggle,#mainView.counting #whPanel{display:none!important}
 #mainView.counting .tabs{margin-top:0}
 .crow{display:flex;gap:10px;align-items:center;width:100%;text-align:left;background:var(--surface);border:1px solid var(--line);border-left:5px solid var(--line);border-radius:10px;padding:9px 12px;margin:6px 0}
@@ -898,11 +898,11 @@ function renderCustChips() {
 function drawOrdSelect(code) {
   const rep = unpackOrders(orderRows), sel = $('pickOrd');
   if (!rep || !rep.orders.length) { sel.hidden = true; return; }
-  const mine = ordersOf(code), mineC = new Set(mine.map(o => o.cust));
+  const mine = [], mineC = new Set();
+  ordersOf(code).forEach(o => { const m = mine.find(x => x.cust === o.cust); if (m) m.qty += o.qty; else { mine.push({ cust: o.cust, qty: o.qty }); mineC.add(o.cust); } });
   const others = [...new Set(rep.orders.map(o => o.cust).filter(c => c && !mineC.has(c)))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
-  const md = d => String(d).slice(5).replace('-', '/');
   sel.innerHTML = `<option value="">📋 從受訂未出選客戶…</option>`
-    + (mine.length ? `<optgroup label="有訂這個品項">${mine.map(o => `<option value="${esc(o.cust)}">${esc(o.cust)}　${md(o.date)} 要 ${fmt(o.qty)}</option>`).join('')}</optgroup>` : '')
+    + (mine.length ? `<optgroup label="有訂這個品項">${mine.map(o => `<option value="${esc(o.cust)}">${esc(o.cust)}　要 ${fmt(o.qty)}</option>`).join('')}</optgroup>` : '')
     + (others.length ? `<optgroup label="其他受訂客戶">${others.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</optgroup>` : '');
   sel.hidden = false; sel.value = '';
   sel.onchange = () => { if (sel.value) { $('pickCust').value = sel.value; markCust(); } };
@@ -999,7 +999,7 @@ function renderPick() {
     const custNames = ordered.map(([c]) => c || '未填客戶');
     v.innerHTML = head + ordered.map(([cust, list]) => {
       const done = list.filter(p => p.done).length, open = pickOpen.has(cust);
-      return `<div class="cgroup"><h3><button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><button class="pmove" data-mv="-1" data-cust="${esc(cust || '未填客戶')}" aria-label="往上移" ${ordered[0][0] === cust ? 'disabled' : ''}>▲</button><button class="pmove" data-mv="1" data-cust="${esc(cust || '未填客戶')}" aria-label="往下移" ${ordered[ordered.length - 1][0] === cust ? 'disabled' : ''}>▼</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
+      return `<section class="cwrap" data-cg="${esc(cust || '未填客戶')}"><div class="cgroup"><h3>${ordered.length > 1 ? '<button type="button" class="pgrip" aria-label="按住拖拉排順序" title="按住拖拉排順序">⠿</button>' : ''}<button class="cfold" data-fold="${esc(cust)}" aria-expanded="${open}">${open ? '▾' : '▸'} ${esc(cust || '未填客戶')}</button><button class="pedit" data-rename="${esc(cust)}" aria-label="改客戶名稱">✏️</button><span class="muted" style="color:var(--muted);font-size:13px;font-weight:400">　${list.length} 項${done ? `，已出貨 ${done}` : ''}</span></h3>
         ${done && open ? `<button class="btn ghost small" data-clear="${esc(cust)}">清掉已出貨的</button>` : ''}</div>` +
         (!open ? '' : list.map(p => `
         <article class="card pick ${p.done ? 'done' : ''}">
@@ -1014,7 +1014,7 @@ function renderPick() {
             </div>
           </div>
           <button class="del" data-del="${esc(p.id)}" aria-label="刪除這筆">×</button>
-        </article>`).join(''));
+        </article>`).join('')) + '</section>';
     }).join('') + `
     <div class="actions"><button class="btn primary" id="copyPick">複製全部（貼到 LINE）</button></div>`;
     v.querySelectorAll('[data-fold]').forEach(b => b.onclick = () => {
@@ -1031,11 +1031,23 @@ function renderPick() {
       pickAction({ action: 'pickSet', id, status: '清掉' });
       toast('已刪除', '復原', () => pickAction({ action: 'pickSet', id, status: p.done ? '已備' : '未備' }));
     });
-    v.querySelectorAll('[data-mv]').forEach(b => b.onclick = () => {
-      const list = custNames.slice(), i = list.indexOf(b.dataset.cust), j = i + +b.dataset.mv;
-      if (i < 0 || j < 0 || j >= list.length) return;
-      [list[i], list[j]] = [list[j], list[i]];
-      saveCustOrder([...list, ...custOrder().filter(c => !list.includes(c))].slice(0, 200));
+    // 按住左邊 ⠿ 上下拖拉，放開就存順序（大家共用）
+    v.querySelectorAll('.pgrip').forEach(h => h.onpointerdown = e => {
+      e.preventDefault();
+      const g = h.closest('.cwrap'), box = g.parentNode; g.classList.add('dragging');   // 拖的時候 DOM 會搬動，所以聽 window，不用 pointer capture
+      const move = ev => {
+        const others = [...box.querySelectorAll(':scope > .cwrap')].filter(x => x !== g);
+        const after = others.find(x => { const r = x.getBoundingClientRect(); return ev.clientY < r.top + r.height / 2; });
+        if (after) { if (g.nextElementSibling !== after) box.insertBefore(g, after); }
+        else { const last = others[others.length - 1]; if (last && last.nextElementSibling !== g) last.after(g); }
+      };
+      const up = () => {
+        window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up);
+        g.classList.remove('dragging');
+        const list = [...box.querySelectorAll(':scope > .cwrap')].map(x => x.dataset.cg);
+        if (list.join('\n') !== custNames.join('\n')) saveCustOrder([...list, ...custOrder().filter(c => !list.includes(c))].slice(0, 200));
+      };
+      window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up);
     });
     v.querySelectorAll('[data-rename]').forEach(b => b.onclick = () => {
       const from = b.dataset.rename;
