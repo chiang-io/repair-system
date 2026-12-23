@@ -82,6 +82,7 @@ header h1,header .date{white-space:nowrap}
 #camDlg form{padding:12px}
 #camCv{display:block;width:100%;height:auto;max-height:62vh;object-fit:contain;touch-action:none;border-radius:10px;background:#000}
 #camDlg .hint{font-size:14px;color:var(--muted);margin:8px 0 0}
+#pickOrdNone{font-size:14px;color:var(--muted);margin:6px 0 0}
 .chips{display:flex;gap:6px;flex-wrap:wrap;margin-top:10px}
 .chip{border:1.5px solid var(--line);background:var(--surface);border-radius:999px;padding:5px 12px;font-size:14px;line-height:1.3}
 .chip[aria-pressed="true"]{background:var(--steel);border-color:var(--steel);color:#fff}
@@ -376,6 +377,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <input id="pickCust" type="text" list="custList" autocomplete="off" placeholder="客戶名稱">
     <datalist id="custList"></datalist>
     <select id="pickOrd" aria-label="從受訂未出選客戶" hidden></select>
+    <p id="pickOrdNone" class="hint" hidden>受訂未出沒有客戶要這個品項</p>
     <div class="chips" id="custChips" style="margin-top:8px"></div>
     <div class="live" id="pickLive"></div>
     <div class="btnrow">
@@ -896,14 +898,15 @@ function renderCustChips() {
 }
 // 從受訂未出選客戶：先列有訂這個品項的（出貨日、數量），再列其他有受訂的客戶
 function drawOrdSelect(code) {
-  const rep = unpackOrders(orderRows), sel = $('pickOrd');
-  if (!rep || !rep.orders.length) { sel.hidden = true; return; }
-  const mine = [], mineC = new Set();
-  ordersOf(code).forEach(o => { const m = mine.find(x => x.cust === o.cust); if (m) m.qty += o.qty; else { mine.push({ cust: o.cust, qty: o.qty }); mineC.add(o.cust); } });
-  const others = [...new Set(rep.orders.map(o => o.cust).filter(c => c && !mineC.has(c)))].sort((a, b) => a.localeCompare(b, 'zh-Hant'));
+  const rep = unpackOrders(orderRows), sel = $('pickOrd'), none = $('pickOrdNone');
+  sel.hidden = true; none.hidden = true;
+  if (!rep || !rep.orders.length) return;
+  const mine = [];
+  ordersOf(code).forEach(o => { const m = mine.find(x => x.cust === o.cust); if (m) m.qty += o.qty; else mine.push({ cust: o.cust, qty: o.qty }); });
+  // 只列有訂這個品項的客戶；沒有人訂就顯示一行小字
+  if (!mine.length) { none.hidden = false; return; }
   sel.innerHTML = `<option value="">📋 從受訂未出選客戶…</option>`
-    + (mine.length ? `<optgroup label="有訂這個品項">${mine.map(o => `<option value="${esc(o.cust)}">${esc(o.cust)}　要 ${fmt(o.qty)}</option>`).join('')}</optgroup>` : '')
-    + (others.length ? `<optgroup label="其他受訂客戶">${others.map(c => `<option value="${esc(c)}">${esc(c)}</option>`).join('')}</optgroup>` : '');
+    + mine.map(o => `<option value="${esc(o.cust)}">${esc(o.cust)}　要 ${fmt(o.qty)}</option>`).join('');
   sel.hidden = false; sel.value = '';
   sel.onchange = () => { if (sel.value) { $('pickCust').value = sel.value; markCust(); } };
 }
