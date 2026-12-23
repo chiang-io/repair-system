@@ -1131,20 +1131,20 @@ function renderPick() {
         tr.height = 22;
         [3, 4].forEach(ci => { const c = tr.getCell(ci); c.font = { ...font }; c.border = box; c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : 'center' }; });
         tr.getCell(4).numFmt = Number.isInteger(total) ? '#,##0' : '#,##0.##';
-        // 下面再列「品項合計」：同一個品項（編號）各家加起來，照品名排
+        // 下面再列「品項合計」：同一個品項、同一個倉各家加起來（不同倉分開列），照品名、倉別排
         const sum = new Map();
         ordered.forEach(([, list]) => list.forEach(p => {
-          const k = p.code || p.name, x = sum.get(k) || { name: p.name, whs: new Set(), q: 0 };
-          x.q += preparedOf(p) || 0; if (pickWh(p)) x.whs.add(pickWh(p)); sum.set(k, x);
+          const wh = pickWh(p) || '', k = (p.code || p.name) + '|' + wh, x = sum.get(k) || { name: p.name, wh, q: 0 };
+          x.q += preparedOf(p) || 0; sum.set(k, x);
         }));
         r += 3;
         ws.getCell(r, 1).value = '品項合計'; ws.getCell(r, 1).font = { ...font, size: 14 };
         r += 1;
         const sh = ws.getRow(r); sh.getCell(2).value = '品名'; sh.getCell(3).value = '倉別'; sh.getCell(4).value = '數量'; sh.height = 22;
         [2, 3, 4].forEach(ci => { const c = sh.getCell(ci); c.font = font; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
-        [...sum.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant')).forEach(x => {
+        [...sum.values()].sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant') || (a.wh || '99').localeCompare(b.wh || '99')).forEach(x => {
           r++; const row = ws.getRow(r); row.height = 20;
-          row.getCell(2).value = x.name; row.getCell(3).value = [...x.whs].sort().join('、'); row.getCell(4).value = x.q;
+          row.getCell(2).value = x.name; row.getCell(3).value = x.wh; row.getCell(4).value = x.q;
           [2, 3, 4].forEach(ci => { const c = row.getCell(ci); c.font = font; c.border = { ...box }; c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : ci === 3 ? 'center' : 'left', wrapText: ci === 2 }; });
           row.getCell(4).numFmt = Number.isInteger(x.q) ? '#,##0' : '#,##0.##';
         });
