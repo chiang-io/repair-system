@@ -1146,7 +1146,7 @@ function renderPick() {
         whKeys.forEach(wh => {
           const items = [...sum.values()].filter(x => x.wh === wh).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
           r += 1;
-          const t = ws.getCell(r, 1); t.value = wh ? `品項合計　${wh} ${whLabel(wh)}`.trim() : '品項合計　沒選倉'; t.font = { ...font, size: 14 };
+          const t = ws.getCell(r, 1); t.value = wh ? `${wh} ${whLabel(wh)}`.trim() : '沒選倉'; t.font = { ...font, size: 14 };
           ws.mergeCells(r, 1, r, 4); ws.getRow(r).height = 26;
           r += 1;
           const sh = ws.getRow(r); sh.getCell(2).value = '品名'; sh.getCell(4).value = '數量'; sh.height = 22;
