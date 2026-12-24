@@ -780,9 +780,9 @@ async function getOcr() {
   })().catch(err => { getOcr.p = null; throw err; }));
 }
 // 只取框起來的部分，縮小到約 700px（字太大反而認不出來）、轉灰階、拉高對比、四周留白
-function prepImage(img, box) {
+function prepImage(img, box, size = 700) {
   const b = box || { x: 0, y: 0, w: img.width, h: img.height };
-  const k = Math.min(1, 700 / Math.max(b.w, b.h)), pad = 30;
+  const k = Math.min(1, size / Math.max(b.w, b.h)), pad = 30;
   const w = Math.round(b.w * k), h = Math.round(b.h * k);
   const c = document.createElement('canvas'); c.width = w + pad * 2; c.height = h + pad * 2;
   const x = c.getContext('2d'); x.fillStyle = '#fff'; x.fillRect(0, 0, c.width, c.height);
@@ -794,6 +794,24 @@ function prepImage(img, box) {
   }
   x.putImageData(d, 0, 0);
   return c;
+}
+// 辨識出來的每一行，整理成搜尋用的字：中文字之間的空白拿掉，| : 這類雜點和零星英文字母去掉
+function ocrClean(t) {
+  return String(t).replace(/\s+/g, ' ').replace(/([㐀-鿿]) (?=[㐀-鿿])/g, '$1').split(' ')
+    .filter(w => w && !/^[^\w㐀-鿿]+$/.test(w) && !/^[a-z]{1,2}$/i.test(w)).join(' ').replace(/^[^\w㐀-鿿(（]+|[^\w㐀-鿿)）]+$/g, '').trim();
+}
+// 照片裡常有很多雜字（袋子、手寫數量…）：一行一行（還有相鄰兩行合起來）去比對品名，挑最像某個品項的那一行
+function bestOcrLine(lines) {
+  let best = { text: '', score: 0 };
+  const cands = [];
+  lines.forEach((l, i) => { cands.push(l); if (lines[i + 1]) cands.push(l + ' ' + lines[i + 1]); });
+  cands.forEach(c => {
+    if ((c.match(CJK_RE) || []).length < 2) return;
+    const qp = fuzzyPrep(c); let top = 0;
+    index.groups.forEach(g => { const v = fuzzyScore(qp, g); if (v > top) top = v; });
+    if (top > best.score) best = { text: c, score: top };
+  });
+  return best;
 }
 // 拍完先顯示照片，讓使用者用手指框出品名
 let camImg = null, camBox = null;
@@ -843,9 +861,16 @@ $('camForm').onsubmit = async e => {
     const w = await getOcr();
     scanMsg('辨識中…');
     await w.setParameters({ tessedit_pageseg_mode: '6' });
-    const { data: d } = await w.recognize(prepImage(camImg, camBox));
-    // 中文字之間的空白拿掉，其他保留
-    const text = d.text.replace(/\s+/g, ' ').replace(/([㐀-鿿]) (?=[㐀-鿿])/g, '$1').trim();
+    // 用兩種大小各認一次（字大字小都比較認得出來），每一行都拿去比對，挑最像品名的那一行
+    const lines = [];
+    for (const [i, size] of [[1, 700], [2, 400]]) {
+      scanMsg(`辨識中…（${i}/2）`);
+      const { data: d } = await w.recognize(prepImage(camImg, camBox, size));
+      (d.lines || []).forEach(l => { const t = ocrClean(l.text); if (t) lines.push(t); });
+      if (!d.lines && d.text) d.text.split('\n').forEach(l => { const t = ocrClean(l); if (t) lines.push(t); });
+    }
+    const pick = bestOcrLine(lines);
+    const text = pick.score >= 0.3 ? pick.text : ocrClean(lines.join(' '));
     scan.busy = false; scan.msg = '';
     if (!text) { toast('沒有認出字，請框小一點、靠近一點再拍'); renderSearch(); return; }
     $('q').value = text.slice(0, 60); camText = $('q').value; shown = PAGE;
