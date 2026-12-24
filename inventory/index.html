@@ -1088,7 +1088,7 @@ function renderPick() {
       picks = picks.filter(x => !(x.done && (x.customer || '') === cust)); savePicks(); renderPick();
       pickAction({ action: 'pickClearReady', customer: cust }, '已清掉備好的');
     });
-    // 匯出 Excel：照畫面上的客戶順序，一家一區（客戶格上下合併），有框線、標題列，印出來是 A4 橫的一頁寬
+    // 匯出 Excel：照畫面上的客戶順序，一家一區（客戶格上下合併），有框線、標題列，印出來是 A4 直的一頁寬
     $('copyPick').onclick = async () => {
       const btn = $('copyPick'); btn.disabled = true; btn.textContent = '準備中…';
       try {
@@ -1097,7 +1097,7 @@ function renderPick() {
         const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
           pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .6, header: .3, footer: .3 } },
           views: [{ state: 'frozen', ySplit: 1 }] });
-        ws.columns = [{ width: 18 }, { width: 52 }, { width: 8 }, { width: 11 }];
+        ws.columns = [{ width: 16 }, { width: 52 }, { width: 7 }, { width: 10 }];   // 品名欄夠寬，長品名不會折成兩行
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin }, thick = { style: 'medium', color: { argb: 'FF000000' } };
         const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量'];
