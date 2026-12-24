@@ -177,6 +177,11 @@ function parseOne(text) {
   for (const s of segs) {
     let x;
     if (!r.fee && (x = s.match(/運費\s*[：:]?\s*\$?\s*([\d,]+)\s*元?\s*(?:[\/／]\s*(.+))?/))) { r.fee = x[1].replace(/,/g, ''); r.unit = (x[2] || '').trim(); }
+    // 「12/30疊當天到」：疊後面沒加逗號，日期還是疊車日，後面的「當天到」當成到貨
+    else if (!r.date && (x = s.match(/(\d{1,2})\s*[\/／月]\s*(\d{1,2})\s*日?\s*(?:疊車|疊|裝車|出車)\s*(.+)$/))) {
+      r.date = +x[1] + '/' + +x[2];
+      if (!r.arr && /到/.test(x[3])) r.arr = x[3]; else other.push(x[3]);
+    }
     else if (!r.date && (x = s.match(/(\d{1,2})\s*[\/／月]\s*(\d{1,2})\s*日?\s*(.*)/)) && !/到/.test(x[3])) { r.date = +x[1] + '/' + +x[2]; if (x[3] && !/^(疊|疊車|裝|裝車|出|出車)$/.test(x[3])) other.push(x[3]); }
     else if (!r.date && (x = s.match(/^(今天|今日|明天|明日|後天)\s*(.*)$/)) && !/到/.test(x[2])) { r.date = relDate(x[1]); if (x[2] && !/^(疊|疊車|裝|裝車|出|出車)$/.test(x[2])) other.push(x[2]); }
     else if (!r.arr && /到/.test(s)) r.arr = s;
