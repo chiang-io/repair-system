@@ -1141,30 +1141,32 @@ function renderPick() {
         const whKeys = [...new Set([...sum.values()].map(x => x.wh))].sort((a, b) => {
           const ia = a ? (order.indexOf(a) + 1 || 90) : 99, ib = b ? (order.indexOf(b) + 1 || 90) : 99; return ia - ib || a.localeCompare(b);
         });
-        r += 2;
+        // 總數放在另一張工作表「總數」，印備料清單時不會混在一起
+        const ws2 = wb.addWorksheet('總數', { pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .5, right: .5, top: .5, bottom: .5, header: .3, footer: .3 } } });
+        ws2.columns = [{ width: 58 }, { width: 12 }];
+        let r2 = 0;
         whKeys.forEach(wh => {
           const items = [...sum.values()].filter(x => x.wh === wh).sort((a, b) => a.name.localeCompare(b.name, 'zh-Hant'));
-          r += 1;
-          const t = ws.getCell(r, 1); t.value = wh ? `${wh} ${whLabel(wh)}`.trim() : '沒選倉'; t.font = { ...font, size: 14 };
-          ws.mergeCells(r, 1, r, 4); ws.getRow(r).height = 26;
-          r += 1;
-          const sh = ws.getRow(r); sh.getCell(2).value = '品名'; sh.getCell(4).value = '數量'; sh.height = 22;
-          ws.mergeCells(r, 2, r, 3);
-          [2, 4].forEach(ci => { const c = sh.getCell(ci); c.font = font; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
+          r2 += 1;
+          const t = ws2.getCell(r2, 1); t.value = wh ? `${wh} ${whLabel(wh)}`.trim() : '沒選倉'; t.font = { ...font, size: 14 };
+          ws2.getRow(r2).height = 26;
+          r2 += 1;
+          const sh = ws2.getRow(r2); sh.values = ['品名', '數量']; sh.height = 22;
+          [1, 2].forEach(ci => { const c = sh.getCell(ci); c.font = font; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
           let tot = 0;
           items.forEach(x => {
-            r++; const row = ws.getRow(r); row.height = 20; tot += x.q;
-            row.getCell(2).value = x.name; row.getCell(4).value = x.q;
-            ws.mergeCells(r, 2, r, 3);
-            [2, 4].forEach(ci => { const c = row.getCell(ci); c.font = font; c.border = { ...box }; c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : 'left', wrapText: ci === 2 }; });
-            row.getCell(4).numFmt = Number.isInteger(x.q) ? '#,##0' : '#,##0.##';
+            r2++; const row = ws2.getRow(r2); row.height = 20; tot += x.q;
+            row.values = [x.name, x.q];
+            [1, 2].forEach(ci => { const c = row.getCell(ci); c.font = font; c.border = { ...box }; c.alignment = { vertical: 'middle', horizontal: ci === 2 ? 'right' : 'left', wrapText: ci === 1 }; });
+            row.getCell(2).numFmt = Number.isInteger(x.q) ? '#,##0' : '#,##0.##';
           });
-          [2, 4].forEach(ci => { const c = ws.getCell(r, ci); c.border = { ...c.border, bottom: thick }; });
-          r++; const tr2 = ws.getRow(r); tr2.getCell(3).value = '合計'; tr2.getCell(4).value = tot; tr2.height = 22;
-          [3, 4].forEach(ci => { const c = tr2.getCell(ci); c.font = font; c.border = box; c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : 'center' }; });
-          tr2.getCell(4).numFmt = Number.isInteger(tot) ? '#,##0' : '#,##0.##';
-          r += 1;
+          [1, 2].forEach(ci => { const c = ws2.getCell(r2, ci); c.border = { ...c.border, bottom: thick }; });
+          r2++; const tr2 = ws2.getRow(r2); tr2.values = ['合計', tot]; tr2.height = 22;
+          [1, 2].forEach(ci => { const c = tr2.getCell(ci); c.font = font; c.border = box; c.alignment = { vertical: 'middle', horizontal: 'right' }; });
+          tr2.getCell(2).numFmt = Number.isInteger(tot) ? '#,##0' : '#,##0.##';
+          r2 += 1;
         });
+        ws2.headerFooter.oddFooter = '&C總數　第 &P / &N 頁';
         ws.headerFooter.oddFooter = '&C第 &P / &N 頁';
         ws.pageSetup.printTitlesRow = '1:1';
         const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
