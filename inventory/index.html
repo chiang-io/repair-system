@@ -797,7 +797,8 @@ function prepImage(img, box, size = 700) {
 }
 // 辨識出來的每一行，整理成搜尋用的字：中文字之間的空白拿掉，| : 這類雜點和零星英文字母去掉
 function ocrClean(t) {
-  return String(t).replace(/\s+/g, ' ').replace(/([㐀-鿿]) (?=[㐀-鿿])/g, '$1').split(' ')
+  return String(t).replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0').replace(/(?<=\d)[oO]|[oO](?=\d)/g, '0')   // 數字裡的 o 其實是 0（3oo → 300）
+    .replace(/\s+/g, ' ').replace(/([㐀-鿿]) (?=[㐀-鿿])/g, '$1').split(' ')
     .filter(w => w && !/^[^\w㐀-鿿]+$/.test(w) && !/^[a-z]{1,2}$/i.test(w)).join(' ').replace(/^[^\w㐀-鿿(（]+|[^\w㐀-鿿)）]+$/g, '').trim();
 }
 // 照片裡常有很多雜字（袋子、手寫數量…）：一行一行（還有相鄰兩行合起來）去比對品名，挑最像某個品項的那一行
@@ -863,12 +864,16 @@ $('camForm').onsubmit = async e => {
     await w.setParameters({ tessedit_pageseg_mode: '6' });
     // 用兩種大小各認一次（字大字小都比較認得出來），每一行都拿去比對，挑最像品名的那一行
     const lines = [];
-    for (const [i, size] of [[1, 700], [2, 400]]) {
-      scanMsg(`辨識中…（${i}/2）`);
+    // 先用兩種大小各認一次；沒有框、又認不太出來時（標示卡在照片裡太小），再認一次大一點的
+    const read = async (size, msg) => {
+      scanMsg(msg);
       const { data: d } = await w.recognize(prepImage(camImg, camBox, size));
       (d.lines || []).forEach(l => { const t = ocrClean(l.text); if (t) lines.push(t); });
       if (!d.lines && d.text) d.text.split('\n').forEach(l => { const t = ocrClean(l); if (t) lines.push(t); });
-    }
+    };
+    await read(700, '辨識中…');
+    await read(400, '辨識中…');
+    if (!camBox && bestOcrLine(lines).score < 0.5) await read(1100, '字比較小，再仔細認一次…');
     const pick = bestOcrLine(lines);
     const text = pick.score >= 0.3 ? pick.text : ocrClean(lines.join(' '));
     scan.busy = false; scan.msg = '';
