@@ -1095,22 +1095,26 @@ function renderPick() {
         await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
         const now = new Date(), pad = n => String(n).padStart(2, '0');
         const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
-          pageSetup: { paperSize: 9, orientation: 'landscape', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .5, header: .3, footer: .3 } },
+          pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .6, header: .3, footer: .3 } },
           views: [{ state: 'frozen', ySplit: 1 }] });
         ws.columns = [{ width: 18 }, { width: 52 }, { width: 8 }, { width: 11 }];
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin }, thick = { style: 'medium', color: { argb: 'FF000000' } };
         const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量'];
-        head.height = 22;
+        head.height = 26;
         head.eachCell(c => { c.font = { ...font }; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
-        let r = 2, total = 0;
+        // 行高放大比較好看、好寫字；一頁大約 27 行，同一家客戶盡量不要被切到兩頁
+        const ROW_H = 26, PER_PAGE = 27;
+        let r = 2, onPage = 0;
         ordered.forEach(([cust, list], gi) => {
+          if (onPage && onPage + list.length > PER_PAGE) { ws.getRow(r - 1).addPageBreak(); onPage = 0; }
+          onPage += list.length; if (onPage > PER_PAGE) onPage %= PER_PAGE;   // 超過一頁的大單只能自然換頁
           const r0 = r;
           list.forEach(p => {
-            const q = preparedOf(p); total += q || 0;
+            const q = preparedOf(p);
             const row = ws.getRow(r);
             row.values = [cust || '未填客戶', p.name, pickWh(p) || '', q];
-            row.height = 20;
+            row.height = ROW_H;
             for (let ci = 1; ci <= 4; ci++) {
               const c = row.getCell(ci);
               c.font = { ...font, ...(p.done ? { color: { argb: 'FF8A949C' } } : {}) };
@@ -1126,10 +1130,6 @@ function renderPick() {
           ws.getCell(r0, 1).border = { ...box, bottom: thick };
           const c = ws.getCell(r0, 1); c.font = { ...font }; c.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
         });
-        const tr = ws.getRow(r); tr.values = ['', '', '合計', total];
-        tr.height = 22;
-        [3, 4].forEach(ci => { const c = tr.getCell(ci); c.font = { ...font }; c.border = box; c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : 'center' }; });
-        tr.getCell(4).numFmt = Number.isInteger(total) ? '#,##0' : '#,##0.##';
         // 下面再列「品項合計」：同一個品項、同一個倉各家加起來（不同倉分開列），照品名、倉別排
         const sum = new Map();
         ordered.forEach(([, list]) => list.forEach(p => {
