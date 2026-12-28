@@ -61,6 +61,9 @@ td.neg{color:var(--bad);font-weight:700}
 .negwh{margin-top:14px;padding:4px 10px;border-radius:6px;background:var(--steel);color:#fff;font-weight:700;display:flex;justify-content:space-between}
 .negwh span{font-weight:400;font-size:13px}
 .negbox table{margin-top:2px}
+.cpi{border:none;background:none;min-height:0;width:28px;height:28px;padding:0;margin:-6px 0 -6px 4px;border-radius:6px;color:#9aa3ad;display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;cursor:pointer}
+.cpi:hover{background:#eef1f4;color:#333}
+.cpi.ok{color:#1a7f37}
 ol.howto{margin:8px 0;padding-left:22px}
 ol.howto li{margin:6px 0}
 kbd{font-family:inherit;background:var(--good);color:#fff;border-radius:6px;padding:1px 8px;font-size:14px;white-space:nowrap}
@@ -229,11 +232,20 @@ function negHtml(r) {
     ${negGroups(list).map(([w, items]) => `
     <div class="negwh">${esc(w)} ${esc(r.wh[w] || '')}<span>${items.length} 項</span></div>
     <table><tbody>
-    ${items.map(x => `<tr><td class="mono" style="width:30%">${esc(x[1])}</td><td>${esc(x[2])}</td><td class="num neg">${fmt(x[3])}</td></tr>`).join('')}
+    ${items.map(x => `<tr><td class="mono" style="width:30%">${esc(x[1])}<button class="cpi" type="button" data-cp="${esc(x[1])}" aria-label="複製編號" title="複製編號">${ICO_COPY}</button></td><td>${esc(x[2])}</td><td class="num neg">${fmt(x[3])}</td></tr>`).join('')}
     </tbody></table>`).join('')}
     <p class="muted">負數代表帳上出的比進的多，請到現場確認，或檢查高格有沒有漏打進貨、調撥。這只是提醒，不影響上傳。</p>
   </div>`;
 }
+// 編號旁邊的小複製鈕（跟疊車頁同一個圖示）
+const ICO_COPY = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+const ICO_OK = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.cpi'); if (!b) return;
+  try { await navigator.clipboard.writeText(b.dataset.cp); } catch (err) { prompt('請全選複製：', b.dataset.cp); return; }
+  b.innerHTML = ICO_OK; b.classList.add('ok');
+  setTimeout(() => { b.innerHTML = ICO_COPY; b.classList.remove('ok'); }, 1500);
+});
 async function copyNeg(r, btn) {
   const list = negRows(r);
   const text = `負數庫存（${r.date} 報表，${list.length} 項）\n` + negGroups(list).map(([w, items]) =>
