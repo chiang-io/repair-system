@@ -106,6 +106,21 @@ header h1,header .date{white-space:nowrap}
 
 /* result cards */
 .meta{color:var(--muted);font-size:13px;margin:10px 2px}
+#memoText{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);resize:vertical}
+.memodate{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+.memodate input{font:inherit;font-size:16px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
+.memoadd{width:100%;margin:6px 0 4px}
+.memo{display:flex;gap:10px;align-items:flex-start;background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:10px 12px;margin:8px 0}
+.memo .mchk{flex:none;width:30px;height:30px;min-height:0;padding:0;border:2px solid var(--line);border-radius:8px;background:var(--surface);font-size:18px;line-height:1;color:var(--good)}
+.memo .mbody{flex:1;min-width:0;cursor:pointer}
+.memo .mtxt{white-space:pre-wrap;word-break:break-word;font-size:15px;line-height:1.45;display:-webkit-box;-webkit-line-clamp:8;-webkit-box-orient:vertical;overflow:hidden}
+.memo .mwhen{font-size:13px;color:var(--muted);margin-top:4px}
+.memo .mday{display:inline-block;font-weight:700;font-size:14px;padding:1px 8px;border-radius:6px;background:var(--sunk);color:var(--steel);margin-bottom:4px}
+.memo.today .mday{background:var(--accent);color:var(--accent-ink)}
+.memo.late .mday{background:var(--bad);color:#fff}
+.memo.done{opacity:.55}
+.memo.done .mtxt{text-decoration:line-through}
+.memohead{margin:16px 2px 4px;font-weight:700;color:var(--muted);font-size:14px}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:12px 14px;margin:10px 0}
 .card .name{font-size:17px;font-weight:700;line-height:1.35;word-break:break-word}
 .card .code{display:flex;align-items:center;gap:8px;margin-top:2px;color:var(--steel);font-size:15px;font-weight:600;word-break:break-all}
@@ -313,6 +328,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
         <button class="tab" role="tab" id="tabRep" aria-selected="false" hidden>核對差異 <span id="repCount"></span></button>
         <button class="tab" role="tab" id="tabCount" aria-selected="false" hidden>大盤點</button>
         <button class="tab" role="tab" id="tabPick" aria-selected="false">備料清單 <span id="pickCount"></span></button>
+        <button class="tab" role="tab" id="tabMemo" aria-selected="false">備忘 <span id="memoCount"></span></button>
       </div>
       <div id="pickAddBox" hidden>
         <input id="pickQ" type="text" inputmode="search" autocomplete="off" placeholder="＋ 新增備料：打品名或編號">
@@ -323,6 +339,7 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     <div id="searchView"></div>
     <div id="pickView" hidden></div>
     <div id="repView" hidden></div>
+    <div id="memoView" hidden></div>
     <div id="countView" hidden>
       <p class="meta" style="margin-bottom:4px">選要盤的倉，點品項輸入現場點到的數量。大家一起盤，進度都看得到。</p>
       <div class="chips" id="countWhs"></div>
@@ -428,6 +445,26 @@ dialog .btnrow{display:flex;gap:8px;justify-content:flex-end;margin-top:16px}
     </div>
   </form>
 </dialog>
+<dialog id="memoDlg">
+  <form method="dialog" id="memoForm">
+    <h3 id="memoTitle">新增備忘</h3>
+    <label class="f" for="memoText">內容（可以直接貼 LINE 的訊息）</label>
+    <textarea id="memoText" rows="7" placeholder="例如：&#10;平主架1.5m/700支&#10;調整座48.2*600mm/700支&#10;1/7 到貨"></textarea>
+    <label class="f" for="memoDate">日期（到貨日、要處理的日子；沒有就空著）</label>
+    <div class="memodate">
+      <input id="memoDate" type="date">
+      <button type="button" class="chip" data-md="0">今天</button>
+      <button type="button" class="chip" data-md="1">明天</button>
+      <button type="button" class="chip" data-md="">不填</button>
+    </div>
+    <div class="meta" id="memoGuess" style="margin:4px 0 0"></div>
+    <div class="btnrow">
+      <button class="btn ghost" type="button" id="memoCancel">取消</button>
+      <button class="btn ghost" type="button" id="memoDel" hidden>刪除</button>
+      <button class="btn primary" type="submit">存起來</button>
+    </div>
+  </form>
+</dialog>
 <dialog id="repDlg">
   <form method="dialog" id="repForm">
     <h3 id="repName"></h3>
@@ -478,6 +515,7 @@ let picks = store.get('inv-picks-shared', []); // 共用備料（未清掉的）
 let picksOk = true;
 // 備料清單客戶順序（大家共用）：存在「表_備料排序」一列，順序欄是用換行分開的客戶名稱；沒排過的新客戶放最上面
 let sortRows = store.get('inv-t-psort', []);
+let memoRows = store.get('inv-t-memo', []);
 const custOrder = () => String((sortRows[0] || {})['順序'] || '').split('\n').filter(x => x !== '');
 async function saveCustOrder(list) {
   const old = sortRows[0], before = sortRows.slice();
@@ -1267,13 +1305,14 @@ function setTable(table, rows) {
   if (table === '受訂') { orderRows = rows; store.set('inv-t-order', rows); }
   if (table === '儲位') { locRows = rows; store.set('inv-t-loc', rows); }
   if (table === '備料排序') { sortRows = rows; store.set('inv-t-psort', rows); }
+  if (table === '備忘') { memoRows = rows; store.set('inv-t-memo', rows); memoBadge(); }
 }
 async function loadTables() {
   try {
-    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位', '備料排序'];
+    const names = ['備貨', '盤點明細', '盤點結束', '確認正確', '待點', '受訂', '儲位', '備料排序', '備忘'];
     const res = await Promise.all(names.map(t => tApi('tList', t)));
     names.forEach((t, i) => setTable(t, res[i]));
-    if (tab === 'pick') renderPick(); else if (tab === 'count') renderCount(); else if (tab === 'search') renderSearch();
+    if (tab === 'pick') renderPick(); else if (tab === 'count') renderCount(); else if (tab === 'search') renderSearch(); else if (tab === 'memo') renderMemo();
   } catch (e) { /* 舊版 Google 程式或沒網路：先用上次的 */ }
 }
 // 這個倉、這個編號最後一次確認正確
@@ -1704,17 +1743,124 @@ $('cdClear').onclick = () => {
 function setTab(t) {
   tab = t;
   $('mainView').classList.toggle('counting', t === 'count');   // 盤點時，上面的搜尋框和倉別按鈕先收起來（盤點有自己的）
-  [['search', 'tabSearch', 'searchView'], ['pick', 'tabPick', 'pickView'], ['rep', 'tabRep', 'repView'], ['count', 'tabCount', 'countView']].forEach(([k, b, v]) => {
+  [['search', 'tabSearch', 'searchView'], ['pick', 'tabPick', 'pickView'], ['rep', 'tabRep', 'repView'], ['count', 'tabCount', 'countView'], ['memo', 'tabMemo', 'memoView']].forEach(([k, b, v]) => {
     $(b).setAttribute('aria-selected', k === t); $(v).hidden = k !== t;
   });
   $('tabCount').hidden = t !== 'count';   // 大盤點從「工具」打開，打開時才多一個分頁
   $('pickAddBox').hidden = t !== 'pick' || !REPORT_API;
-  t === 'pick' ? renderPick() : t === 'rep' ? renderReports() : t === 'count' ? renderCount() : renderSearch();
+  t === 'pick' ? renderPick() : t === 'rep' ? renderReports() : t === 'count' ? renderCount() : t === 'memo' ? renderMemo() : renderSearch();
 }
 $('tabSearch').onclick = () => setTab('search');
 $('tabPick').onclick = () => { setTab('pick'); loadReports(true); };
 $('tabRep').onclick = () => { setTab('rep'); loadReports(true); };
 $('tabCount').onclick = () => { setTab('count'); loadReports(true); };
+$('tabMemo').onclick = () => { setTab('memo'); loadReports(true); };
+
+/* ---------- 📝 備忘：大家共用，存在 Google 試算表「表_備忘」（內容、日期、完成） ---------- */
+const dayOff = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+const WDAY = '日一二三四五六';
+function memoDayText(v) {
+  if (!v) return '';
+  const d = new Date(v + 'T00:00'); if (isNaN(d)) return String(v);
+  const diff = Math.round((d - new Date(dayOff(0) + 'T00:00')) / 864e5);
+  const rel = diff === 0 ? '今天' : diff === 1 ? '明天' : diff === -1 ? '昨天' : diff < 0 ? `過了 ${-diff} 天` : `${diff} 天後`;
+  return `${d.getMonth() + 1}/${d.getDate()}（${WDAY[d.getDay()]}）${rel}`;
+}
+// 從貼上的文字猜日期：「1月7號」「1/7」「116年1月7號」；猜到就先幫忙填，可以再改
+function guessMemoDate(t) {
+  const m = t.match(/(?:(\d{2,4})\s*年\s*)?(\d{1,2})\s*[月\/／]\s*(\d{1,2})\s*[日號号]?/);
+  if (!m) return '';
+  const mo = +m[2], da = +m[3]; if (mo < 1 || mo > 12 || da < 1 || da > 31) return '';
+  let y = m[1] ? +m[1] : 0; if (y && y < 1911) y += 1911;
+  if (!y) { const now = new Date(); y = now.getFullYear(); if (mo < now.getMonth() + 1 - 6) y++; }
+  return `${y}-${String(mo).padStart(2, '0')}-${String(da).padStart(2, '0')}`;
+}
+// 試算表一格最多存 200 字，長的訊息切成「內容、內容2…內容10」存，讀的時候接回來
+const MEMO_PARTS = 10, MEMO_CHUNK = 190;
+const memoText = r => [r['內容']].concat(Array.from({ length: MEMO_PARTS - 1 }, (_, i) => r['內容' + (i + 2)])).map(x => x == null ? '' : String(x)).join('');
+function memoSplit(t) {
+  const o = {};
+  for (let i = 0; i < MEMO_PARTS; i++) o[i ? '內容' + (i + 1) : '內容'] = t.slice(i * MEMO_CHUNK, (i + 1) * MEMO_CHUNK);
+  return o;
+}
+const memoMade = r => String(r['建立'] || r['時間'] || '');
+const memoDone = r => r['完成'] === true || r['完成'] === '是' || r['完成'] === 'TRUE' || r['完成'] === 'true';
+function memoBadge() { const n = memoRows.filter(r => !memoDone(r)).length; $('memoCount').textContent = n ? n : ''; }
+function renderMemo() {
+  memoBadge();
+  const open = memoRows.filter(r => !memoDone(r)), done = memoRows.filter(memoDone);
+  const today = dayOff(0);
+  open.sort((a, b) => (String(a['日期'] || '9999') + memoMade(a)).localeCompare(String(b['日期'] || '9999') + memoMade(b)));
+  done.sort((a, b) => String(b['完成時間'] || '').localeCompare(String(a['完成時間'] || '')));
+  const card = r => {
+    const d = String(r['日期'] || ''), cls = memoDone(r) ? 'done' : d && d < today ? 'late' : d && d <= dayOff(1) ? 'today' : '';
+    return `<div class="memo ${cls}"><button type="button" class="mchk" data-mchk="${esc(r.id)}" aria-label="${memoDone(r) ? '改回沒做完' : '做完了'}">${memoDone(r) ? '✓' : ''}</button>
+      <div class="mbody" data-medit="${esc(r.id)}">${d ? `<div class="mday">${esc(memoDayText(d))}</div>` : ''}<div class="mtxt">${esc(memoText(r))}</div>
+      <div class="mwhen">${when(memoMade(r))} 新增${memoDone(r) && r['完成時間'] ? `・${when(r['完成時間'])} 完成` : ''}</div></div></div>`;
+  };
+  $('memoView').innerHTML = (REPORT_API ? `<button class="btn primary memoadd" type="button" id="memoAdd">＋ 新增備忘</button>` : '<p class="meta">要先設定 Google 試算表才能用備忘。</p>')
+    + (open.length ? open.map(card).join('') : '<p class="meta">沒有待辦的備忘。LINE 的訊息長按複製，按上面「新增備忘」貼進來。</p>')
+    + (done.length ? `<div class="memohead">已完成（${done.length}）</div>` + done.slice(0, 30).map(card).join('') : '');
+  const add = $('memoAdd'); if (add) add.onclick = () => openMemo(null);
+  $('memoView').querySelectorAll('[data-medit]').forEach(el => el.onclick = () => openMemo(memoRows.find(r => String(r.id) === el.dataset.medit)));
+  $('memoView').querySelectorAll('[data-mchk]').forEach(el => el.onclick = () => {
+    const r = memoRows.find(x => String(x.id) === el.dataset.mchk); if (!r) return;
+    const d = !memoDone(r);
+    saveMemo(r, { 完成: d, 完成時間: d ? new Date().toISOString() : '' }, d ? '✓ 做完了，收到「已完成」' : '已改回沒做完');
+  });
+}
+let memoCur = null, memoDateTouched = false;
+function openMemo(r) {
+  memoCur = r; memoDateTouched = !!r;
+  $('memoTitle').textContent = r ? '修改備忘' : '新增備忘';
+  $('memoText').value = r ? memoText(r) : '';
+  $('memoDate').value = r ? String(r['日期'] || '') : '';
+  $('memoGuess').textContent = '';
+  $('memoDel').hidden = !r;
+  $('memoDlg').showModal();
+  setTimeout(() => $('memoText').focus(), 50);
+}
+$('memoText').oninput = () => {
+  if (memoDateTouched) return;
+  const g = guessMemoDate($('memoText').value);
+  $('memoDate').value = g; $('memoGuess').textContent = g ? `從內容抓到日期 ${memoDayText(g)}，不對可以改` : '';
+};
+$('memoDate').oninput = () => { memoDateTouched = true; $('memoGuess').textContent = ''; };
+document.querySelectorAll('[data-md]').forEach(b => b.onclick = () => { memoDateTouched = true; $('memoDate').value = b.dataset.md === '' ? '' : dayOff(+b.dataset.md); $('memoGuess').textContent = ''; });
+$('memoCancel').onclick = () => $('memoDlg').close();
+// 先在畫面上改，再在背景存；沒存成功就變回來
+async function saveMemo(old, patch, msg) {
+  const before = memoRows.slice(), now = new Date().toISOString();
+  const row = old ? { ...old, ...patch } : { id: 'tmp' + Date.now(), 時間: now, 建立: now, 完成: false, ...patch };
+  memoRows = old ? memoRows.map(r => r === old ? row : r) : memoRows.concat([row]);
+  if (tab === 'memo') renderMemo(); else memoBadge();
+  toast(msg);
+  try {
+    const send = { ...row }; if (String(send.id).startsWith('tmp')) delete send.id;
+    send['完成'] = memoDone(row) ? '是' : '';
+    await tPut('備忘', send);
+  } catch (e) {
+    memoRows = before; store.set('inv-t-memo', memoRows);
+    toast(e.code ? e.message : '沒有網路，備忘沒有存到，請等一下再存一次');
+  }
+  if (tab === 'memo') renderMemo();
+}
+$('memoForm').onsubmit = e => {
+  e.preventDefault();
+  const t = $('memoText').value.trim().slice(0, MEMO_PARTS * MEMO_CHUNK); if (!t) { $('memoText').focus(); return; }
+  $('memoDlg').close();
+  saveMemo(memoCur, { ...memoSplit(t), 日期: $('memoDate').value || '' }, memoCur ? '已存修改' : '📝 已新增備忘');
+};
+$('memoDel').onclick = async () => {
+  const r = memoCur; if (!r || !confirm('確定刪掉這則備忘？')) return;
+  $('memoDlg').close();
+  const before = memoRows.slice();
+  memoRows = memoRows.filter(x => x !== r); renderMemo(); toast('已刪除');
+  if (String(r.id).startsWith('tmp')) return;
+  try { await tDel('備忘', r.id); } catch (e) { memoRows = before; store.set('inv-t-memo', memoRows); toast('沒有網路，沒有刪掉，請等一下再試'); }
+  renderMemo();
+};
+memoBadge();
 let qTimer;
 $('q').oninput = () => { clearTimeout(qTimer); qTimer = setTimeout(() => { shown = PAGE; if (tab === 'search') renderSearch(); else setTab('search'); }, 120); };
 $('clearQ').onclick = () => { $('q').value = ''; $('q').focus(); shown = PAGE; setTab('search'); };
