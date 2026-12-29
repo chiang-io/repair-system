@@ -118,6 +118,8 @@ header h1,header .date{white-space:nowrap}
 .memo .mday{display:inline-block;font-weight:700;font-size:14px;padding:1px 8px;border-radius:6px;background:var(--sunk);color:var(--steel);margin-bottom:4px}
 .memo.today .mday{background:var(--accent);color:var(--accent-ink)}
 .memo.late .mday{background:var(--bad);color:#fff}
+.memo.open .mtxt{-webkit-line-clamp:unset;display:block}
+.memo .mmore{border:none;background:none;min-height:0;padding:6px 0 2px;color:var(--steel);font-weight:700;font-size:14px;cursor:pointer}
 .memo.done{opacity:.55}
 .memo.done .mtxt{text-decoration:line-through}
 .memohead{margin:16px 2px 4px;font-weight:700;color:var(--muted);font-size:14px}
@@ -1796,12 +1798,19 @@ function renderMemo() {
     const d = String(r['日期'] || ''), cls = memoDone(r) ? 'done' : d && d < today ? 'late' : d && d <= dayOff(1) ? 'today' : '';
     return `<div class="memo ${cls}"><button type="button" class="mchk" data-mchk="${esc(r.id)}" aria-label="${memoDone(r) ? '改回沒做完' : '做完了'}">${memoDone(r) ? '✓' : ''}</button>
       <div class="mbody" data-medit="${esc(r.id)}">${d ? `<div class="mday">${esc(memoDayText(d))}</div>` : ''}<div class="mtxt">${esc(memoText(r))}</div>
+      <button type="button" class="mmore" hidden>▾ 看全部</button>
       <div class="mwhen">${when(memoMade(r))} 新增${memoDone(r) && r['完成時間'] ? `・${when(r['完成時間'])} 完成` : ''}</div></div></div>`;
   };
   $('memoView').innerHTML = (REPORT_API ? `<button class="btn primary memoadd" type="button" id="memoAdd">＋ 新增備忘</button>` : '<p class="meta">要先設定 Google 試算表才能用備忘。</p>')
     + (open.length ? open.map(card).join('') : '<p class="meta">沒有待辦的備忘。LINE 的訊息長按複製，按上面「新增備忘」貼進來。</p>')
     + (done.length ? `<div class="memohead">已完成（${done.length}）</div>` + done.slice(0, 30).map(card).join('') : '');
   const add = $('memoAdd'); if (add) add.onclick = () => openMemo(null);
+  // 超過 8 行的才出現「▾ 看全部」，按了展開，再按收起來（不會打開修改）
+  $('memoView').querySelectorAll('.memo').forEach(m => {
+    const t = m.querySelector('.mtxt'), b = m.querySelector('.mmore');
+    if (t.scrollHeight > t.clientHeight + 2) b.hidden = false;
+    b.onclick = e => { e.stopPropagation(); const open = m.classList.toggle('open'); b.textContent = open ? '▴ 收起來' : '▾ 看全部'; };
+  });
   $('memoView').querySelectorAll('[data-medit]').forEach(el => el.onclick = () => openMemo(memoRows.find(r => String(r.id) === el.dataset.medit)));
   $('memoView').querySelectorAll('[data-mchk]').forEach(el => el.onclick = () => {
     const r = memoRows.find(x => String(x.id) === el.dataset.mchk); if (!r) return;
