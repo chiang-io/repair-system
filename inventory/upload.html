@@ -322,6 +322,8 @@ async function ordLoad(f) {
     } catch (e) { /* 對不到也可以上傳 */ }
     $('ordResult').innerHTML = `<p class="msg good" style="margin-top:12px">✓ 讀到 <b>${r.orders.length}</b> 筆出貨日、<b>${custs}</b> 家客戶、<b>${lines}</b> 個品項，報表日期 <b>${esc(r.date || '（看不出來）')}</b>　<span class="muted">${esc(f.name)}</span></p>${miss}`;
     $('ordUpBox').hidden = false; $('ordMsg').textContent = '';
+    // 這台電腦記住密碼：讀完直接上傳，不用再按「上傳受訂未出」
+    if ($('pw1').value || store.get('inv-upload-pass', '')) $('ordUp').click();
   } catch (err) {
     console.error(err);
     $('ordResult').innerHTML = `<p class="msg bad">讀取失敗：${esc(err.message)}</p>`;
@@ -347,8 +349,8 @@ $('ordUp').onclick = async () => {
     }
     const back = unpackOrders(rows);
     if (!back || back.batch !== batch || back.orders.length !== ordParsed.orders.length) throw new Error('Google 那邊存的不完整，請再上傳一次');
-    m.textContent = '清掉舊的…';
-    for (const r of rows.filter(r => String(r['批']) !== batch)) await sharedApi({ action: 'tDel', table: '受訂', id: r.id });
+    const old = rows.filter(r => String(r['批']) !== batch);
+    for (let i = 0; i < old.length; i++) { m.textContent = `新的已經存好，清掉舊的…（${i + 1}/${old.length}）`; await sharedApi({ action: 'tDel', table: '受訂', id: old[i].id }); }
     if ($('pw1').value) store.set('inv-upload-pass', $('pw1').value);
     m.innerHTML = `✓ <b>上傳完成</b>：${esc(ordParsed.date)} 的受訂未出。大家的手機重新打開就會看到。`; m.className = 'msg good';
     ordStatus();
