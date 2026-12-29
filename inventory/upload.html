@@ -89,7 +89,7 @@ footer{color:var(--muted);font-size:13px;padding:10px 0 40px}
     </div>
     <div id="result"></div>
     <div id="upBox" hidden style="margin-top:14px">
-      <p style="margin:0 0 8px">確認上面的倉別和合計沒問題，就按：</p>
+      <p style="margin:0 0 8px" id="upHint">確認上面的倉別和合計沒問題，就按：</p>
       <button class="btn primary" id="make" style="font-size:20px;padding:14px 34px">上傳</button>
       <span class="muted" id="pwNote" style="margin-left:10px"></span>
       <div class="msg" id="makeMsg"></div>
@@ -276,8 +276,11 @@ async function load(f) {
       ${KEEP_WH.some(w => !by[w]) ? `<p class="msg" style="color:var(--steel)">這份只有 <b>${Object.keys(by).sort().join('、')}</b> 倉：上傳後<b>只更新這幾個倉</b>，${KEEP_WH.filter(w => !by[w]).join('、')} 保留網站上原本的資料。</p>` : ''}`;
     const nb = $('negCopy'); if (nb) nb.onclick = () => copyNeg(r, nb);
     $('upBox').hidden = false; showPwStep();
-    checkPw();
-    if (!$('pw1').value) $('pw1').focus();
+    // 這台電腦記住密碼、倉別都認得出來：讀完直接上傳，不用再按「上傳」
+    const auto = checkPw() && saved && $('pw1').value === saved && !by['?'];
+    $('upHint').textContent = auto ? '讀完了，直接幫你上傳：' : '確認上面的倉別和合計沒問題，就按：';
+    if (auto) $('make').click();
+    else if (!$('pw1').value) $('pw1').focus();
   } catch (err) {
     console.error(err);
     $('result').innerHTML = `<p class="msg bad">讀取失敗：${esc(err.message)}</p>`;
