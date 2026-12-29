@@ -106,6 +106,9 @@ header h1,header .date{white-space:nowrap}
 
 /* result cards */
 .meta{color:var(--muted);font-size:13px;margin:10px 2px}
+.cpi{border:none;background:none;min-height:0;width:30px;height:30px;padding:0;margin:-6px 0 -6px 4px;border-radius:6px;color:var(--muted);display:inline-flex;align-items:center;justify-content:center;vertical-align:middle;cursor:pointer}
+.cpi:hover{background:var(--sunk);color:var(--ink)}
+.cpi.ok{color:var(--good)}
 #memoText{width:100%;box-sizing:border-box;font:inherit;font-size:16px;padding:10px;border:1.5px solid var(--line);border-radius:10px;background:var(--surface);color:var(--ink);resize:vertical}
 .memodate{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
 .memodate input{font:inherit;font-size:16px;padding:6px 8px;border:1.5px solid var(--line);border-radius:8px;background:var(--surface);color:var(--ink)}
@@ -699,12 +702,22 @@ function highlight(text, tokens) {
 }
 const openPicks = code => picks.filter(p => p.code === code && !p.done);
 
+// 編號旁邊的小複製鈕（按了只複製編號，變綠色勾勾）
+const ICO_COPY = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg>';
+const ICO_OK = '<svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12l5 5L20 7"/></svg>';
+document.addEventListener('click', async e => {
+  const b = e.target.closest('.cpi'); if (!b) return;
+  e.stopPropagation();
+  try { await navigator.clipboard.writeText(b.dataset.cp); } catch (err) { prompt('請全選複製：', b.dataset.cp); return; }
+  b.innerHTML = ICO_OK; b.classList.add('ok'); toast('已複製 ' + b.dataset.cp);
+  setTimeout(() => { b.innerHTML = ICO_COPY; b.classList.remove('ok'); }, 1500);
+}, true);
 function cardHtml(g, sel, tokens) {
   const rows = g.stock.filter(s => sel.includes(s.wh));
   const neg = rows.some(s => s.qty < 0);
   return `<article class="card">
     <div class="name">${highlight(g.name, tokens)}</div>
-    <div class="code mono">${highlight(g.code, tokens)}</div>
+    <div class="code mono">${highlight(g.code, tokens)}<button type="button" class="cpi" data-cp="${esc(g.code)}" aria-label="複製編號" title="複製編號">${ICO_COPY}</button></div>
     <div class="stock">${rows.map(s => `
       <div class="srow">
         <div class="wh ${MAIN_WH.includes(s.wh) ? 'main' : ''}"><span class="no mono">${esc(s.wh)}</span>${esc(whLabel(s.wh))}${(n => n ? `<div class="prepn">已備 ${fmt(n)}</div>` : '')(preparedTotal(g.code, s.wh))}</div>
