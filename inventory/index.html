@@ -1293,8 +1293,13 @@ function setReports(list) {
   reports = list.map(r => ({ ...r, wh: fixWh(r.wh) })); repState.error = ''; repState.at = Date.now(); saveReports();
   if (tab === 'search') renderSearch(); else if (tab === 'rep') renderReports();
 }
+// Google 那邊一次只處理一件事（排隊最多等 10 秒）；剛好在忙、排不到時，等一下自動再試，最多 3 次
 async function tApi(action, table, extra) {
-  const j = await repApi({ action, table, ...extra });
+  let j;
+  for (let n = 0; ; n++) {
+    try { j = await repApi({ action, table, ...extra }); break; }
+    catch (e) { if (e.code || n >= 2) throw e; await new Promise(z => setTimeout(z, 2000 * (n + 1))); }
+  }
   if (!Array.isArray(j.rows)) { const e = new Error('Google 那邊的程式還沒更新'); e.code = 'old'; throw e; }
   return j.rows;
 }
@@ -1756,7 +1761,11 @@ $('tabSearch').onclick = () => setTab('search');
 $('tabPick').onclick = () => { setTab('pick'); loadReports(true); };
 $('tabRep').onclick = () => { setTab('rep'); loadReports(true); };
 $('tabCount').onclick = () => { setTab('count'); loadReports(true); };
-$('tabMemo').onclick = () => { setTab('memo'); loadReports(true); };
+// 打開備忘只重抓備忘這一張（不要一次抓全部，Google 會忙不過來，剛好按「存起來」就會排不到）
+$('tabMemo').onclick = async () => {
+  setTab('memo');
+  try { setTable('備忘', await tApi('tList', '備忘')); if (tab === 'memo' && !$('memoDlg').open) renderMemo(); } catch (e) { /* 沒網路先用上次的 */ }
+};
 
 /* ---------- 📝 備忘：大家共用，存在 Google 試算表「表_備忘」（內容、日期、完成） ---------- */
 const dayOff = n => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
@@ -1841,7 +1850,7 @@ $('memoCancel').onclick = () => $('memoDlg').close();
 async function saveMemo(old, patch, msg) {
   const before = memoRows.slice(), now = new Date().toISOString();
   const row = old ? { ...old, ...patch } : { id: 'tmp' + Date.now(), 時間: now, 建立: now, 完成: false, ...patch };
-  memoRows = old ? memoRows.map(r => r === old ? row : r) : memoRows.concat([row]);
+  memoRows = old ? memoRows.map(r => String(r.id) === String(old.id) ? row : r) : memoRows.concat([row]);
   if (tab === 'memo') renderMemo(); else memoBadge();
   toast(msg);
   try {
@@ -1850,7 +1859,7 @@ async function saveMemo(old, patch, msg) {
     await tPut('備忘', send);
   } catch (e) {
     memoRows = before; store.set('inv-t-memo', memoRows);
-    toast(e.code ? e.message : '沒有網路，備忘沒有存到，請等一下再存一次');
+    toast(e.code ? e.message : '備忘沒有存到（Google 太忙或沒網路），請等一下再存一次');
   }
   if (tab === 'memo') renderMemo();
 }
