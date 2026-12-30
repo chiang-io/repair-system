@@ -1177,49 +1177,66 @@ function renderPick() {
       try {
         await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
         const now = new Date(), pad = n => String(n).padStart(2, '0');
-        const wb = new ExcelJS.Workbook(), ws = wb.addWorksheet('備料清單', {
-          pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .6, header: .3, footer: .3 } },
-          views: [{ state: 'frozen', ySplit: 1 }] });
-        ws.columns = [{ width: 16 }, { width: 52 }, { width: 7 }, { width: 10 }, { width: 8 }];   // 品名欄夠寬，長品名不會折成兩行
-        // 同一家、同一個品項：各倉已備加起來，跟受訂未出要的一樣標「備好」，備太多標「有異」，還沒備夠空白
-        const nc = c => String(c || '').normalize('NFKC').replace(/\s+/g, '');
-        const prepSum = new Map();
-        ordered.forEach(([cust, list]) => list.forEach(p => { const k = nc(cust) + '|' + p.code; prepSum.set(k, (prepSum.get(k) || 0) + (preparedOf(p) || 0)); }));
-        const ordQty = (cust, code) => ordersOf(code).filter(o => nc(o.cust) === nc(cust)).reduce((a, o) => a + o.qty, 0);
-        const ready = (cust, p) => {
-          const want = ordQty(cust, p.code), got = prepSum.get(nc(cust) + '|' + p.code) || 0;
-          return !want ? '' : got === want ? '備好' : got > want ? '有異' : '';
+        const wb = new ExcelJS.Workbook();
+        // 出租、買賣分成兩張工作表：看受訂未出裡這家是租賃還是買賣；受訂沒有的，名稱有「租」算出租，其他放「其他」
+        const ncu = c => String(c || '').normalize('NFKC').replace(/\s+/g, '');
+        const ordRep = unpackOrders(orderRows);
+        const custType = cust => {
+          const os = ordRep ? ordRep.orders.filter(o => ncu(o.cust) === ncu(cust)) : [];
+          const rent = os.filter(o => /租/.test(o.type)).length, sale = os.filter(o => /買賣/.test(o.type)).length;
+          if (rent || sale) return rent >= sale ? '出租' : '買賣';
+          return /租/.test(cust) ? '出租' : '其他';
         };
+        const sections = ['出租', '買賣', '其他'].map(t => [t, ordered.filter(([cust]) => custType(cust) === t)]).filter(([, g]) => g.length);
+        if (sections.length === 1 && sections[0][0] === '其他') sections[0][0] = '備料清單';
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin }, thick = { style: 'medium', color: { argb: 'FF000000' } };
-        const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量', '對受訂'];
-        head.height = 26;
-        head.eachCell(c => { c.font = { ...font }; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
-        // 行高放大比較好看、好寫字；一頁大約 27 行，同一家客戶盡量不要被切到兩頁
-        const ROW_H = 26, PER_PAGE = 27;
-        let r = 2, onPage = 0;
-        ordered.forEach(([cust, list], gi) => {
-          if (onPage && onPage + list.length > PER_PAGE) { ws.getRow(r - 1).addPageBreak(); onPage = 0; }
-          onPage += list.length; if (onPage > PER_PAGE) onPage %= PER_PAGE;   // 超過一頁的大單只能自然換頁
-          list.forEach(p => {
-            const q = preparedOf(p);
-            const row = ws.getRow(r);
-            row.values = [cust || '未填客戶', p.name, pickWh(p) || '', q, ready(cust, p)];
-            row.height = ROW_H;
-            for (let ci = 1; ci <= 5; ci++) {
-              const c = row.getCell(ci);
-              c.font = { ...font, ...(p.done ? { color: { argb: 'FF8A949C' } } : {}) };
-              c.border = { ...box };
-              c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : ci >= 3 ? 'center' : 'left', wrapText: ci === 2 };
-              if (ci === 5 && c.value) c.font = { ...c.font, color: { argb: c.value === '有異' ? 'FFB3261E' : 'FF1D7A4C' } };
-            }
-            row.getCell(4).numFmt = Number.isInteger(q) ? '#,##0' : '#,##0.##';
-            r++;
+        for (const [sheetName, ordered] of sections) {
+          const ws = wb.addWorksheet(sheetName, {
+            pageSetup: { paperSize: 9, orientation: 'portrait', fitToPage: true, fitToWidth: 1, fitToHeight: 0, margins: { left: .4, right: .4, top: .5, bottom: .6, header: .3, footer: .3 } },
+            views: [{ state: 'frozen', ySplit: 1 }] });
+          ws.columns = [{ width: 16 }, { width: 52 }, { width: 7 }, { width: 10 }, { width: 8 }];   // 品名欄夠寬，長品名不會折成兩行
+          // 同一家、同一個品項：各倉已備加起來，跟受訂未出要的一樣標「備好」，備太多標「有異」，還沒備夠空白
+          const nc = c => String(c || '').normalize('NFKC').replace(/\s+/g, '');
+          const prepSum = new Map();
+          ordered.forEach(([cust, list]) => list.forEach(p => { const k = nc(cust) + '|' + p.code; prepSum.set(k, (prepSum.get(k) || 0) + (preparedOf(p) || 0)); }));
+          const ordQty = (cust, code) => ordersOf(code).filter(o => nc(o.cust) === nc(cust)).reduce((a, o) => a + o.qty, 0);
+          const ready = (cust, p) => {
+            const want = ordQty(cust, p.code), got = prepSum.get(nc(cust) + '|' + p.code) || 0;
+            return !want ? '' : got === want ? '備好' : got > want ? '有異' : '';
+          };
+          const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量', '對受訂'];
+          head.height = 26;
+          head.eachCell(c => { c.font = { ...font }; c.alignment = { vertical: 'middle', horizontal: 'center' }; c.border = { ...box, top: thick, bottom: thick }; });
+          // 行高放大比較好看、好寫字；一頁大約 27 行，同一家客戶盡量不要被切到兩頁
+          const ROW_H = 26, PER_PAGE = 27;
+          let r = 2, onPage = 0;
+          ordered.forEach(([cust, list], gi) => {
+            if (onPage && onPage + list.length > PER_PAGE) { ws.getRow(r - 1).addPageBreak(); onPage = 0; }
+            onPage += list.length; if (onPage > PER_PAGE) onPage %= PER_PAGE;   // 超過一頁的大單只能自然換頁
+            list.forEach(p => {
+              const q = preparedOf(p);
+              const row = ws.getRow(r);
+              row.values = [cust || '未填客戶', p.name, pickWh(p) || '', q, ready(cust, p)];
+              row.height = ROW_H;
+              for (let ci = 1; ci <= 5; ci++) {
+                const c = row.getCell(ci);
+                c.font = { ...font, ...(p.done ? { color: { argb: 'FF8A949C' } } : {}) };
+                c.border = { ...box };
+                c.alignment = { vertical: 'middle', horizontal: ci === 4 ? 'right' : ci >= 3 ? 'center' : 'left', wrapText: ci === 2 };
+                if (ci === 5 && c.value) c.font = { ...c.font, color: { argb: c.value === '有異' ? 'FFB3261E' : 'FF1D7A4C' } };
+              }
+              row.getCell(4).numFmt = Number.isInteger(q) ? '#,##0' : '#,##0.##';
+              r++;
+            });
+            // 每一家的最下面用粗框隔開
+            for (let ci = 1; ci <= 5; ci++) { const c = ws.getCell(r - 1, ci); c.border = { ...c.border, bottom: thick }; }
+            // 客戶格不合併：每一行都有客戶名稱，用「篩選」挑品名時也看得到是哪一家
           });
-          // 每一家的最下面用粗框隔開
-          for (let ci = 1; ci <= 5; ci++) { const c = ws.getCell(r - 1, ci); c.border = { ...c.border, bottom: thick }; }
-          // 客戶格不合併：每一行都有客戶名稱，用「篩選」挑品名時也看得到是哪一家
-        });
+          ws.headerFooter.oddFooter = '&C第 &P / &N 頁';
+          ws.pageSetup.printTitlesRow = '1:1';
+          ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, r - 1), column: 5 } };   // 一打開就有篩選鈕
+        }
         // 下面再列「品項合計」：同一個品項、同一個倉各家加起來（不同倉分開列），照品名、倉別排
         const sum = new Map();
         ordered.forEach(([, list]) => list.forEach(p => {
@@ -1257,9 +1274,6 @@ function renderPick() {
           r2 += 1;
         });
         ws2.headerFooter.oddFooter = '&C總數　第 &P / &N 頁';
-        ws.headerFooter.oddFooter = '&C第 &P / &N 頁';
-        ws.pageSetup.printTitlesRow = '1:1';
-        ws.autoFilter = { from: { row: 1, column: 1 }, to: { row: Math.max(1, r - 1), column: 5 } };   // 一打開就有篩選鈕
         const blob = new Blob([await wb.xlsx.writeBuffer()], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
         const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
         a.download = `備料清單_${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}.xlsx`;
