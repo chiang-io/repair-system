@@ -286,22 +286,30 @@ const putRow = r => {
   dirty.add(r.id); setDirty();
   enqueue(async () => { const list = await sendRow(r); dirty.delete(r.id); setDirty(); return list; });
 };
-const delRow = id => {
+const delRow = (id, r) => {
   if (!online) return;
   dirty.delete(id); setDirty();
   enqueue(async () => {
-    const sid = sids[id]; if (!sid) return null;
-    dels.add(sid); setDirty();
-    const list = await tApi('tDel', { id: sid });
-    dels.delete(sid); delete sids[id]; setDirty(); return list;
+    // Google 那邊可能有好幾份一樣的（同一個鍵，或同單號＋批次），全部刪掉，不然重新整理又跑回來
+    let list = await tApi('tList');
+    const same = o => String(o['鍵']) === id || (r && r.no && String(o['單號']) === r.no && String(o['批次'] ?? '') === r.tag);
+    for (const o of list.filter(same)) { const sid = String(o.id); dels.add(sid); setDirty(); list = await tApi('tDel', { id: sid }); dels.delete(sid); setDirty(); }
+    delete sids[id]; setLS('truck-sids', sids); return list;
   });
 };
+// 同單號＋批次在 Google 有好幾份：留最後一份，其他刪掉
+async function dedupeServer(list) {
+  const seen = new Map();
+  for (const o of list) { if (!o['單號']) continue; const k = String(o['單號']) + '|' + String(o['批次'] ?? ''); if (seen.has(k)) seen.get(k).push(o); else seen.set(k, [o]); }
+  for (const g of seen.values()) for (const o of g.slice(0, -1)) list = await tApi('tDel', { id: String(o.id) });
+  return list;
+}
 function refresh() {
   if (!online || pending) return;
   enqueue(async () => {
     for (const sid of [...dels]) { await tApi('tDel', { id: sid }); dels.delete(sid); setDirty(); }
     for (const id of [...dirty]) { const r = rows.find(x => x.id === id); if (r) await sendRow(r); dirty.delete(id); setDirty(); }
-    const list = await tApi('tList');
+    const list = await dedupeServer(await tApi('tList'));
     // 第一次同步：把這台以前只存在瀏覽器裡的資料傳上去（範例資料不傳）
     if (!getLS('truck-migrated', false)) {
       const have = new Set(list.map(o => String(o['單號']) + '|' + String(o['批次'] ?? '')));
@@ -350,6 +358,12 @@ $('go').onclick = () => {
   if (!ok.length) { toast('沒找到單號或運費，請確認貼的內容'); return; }
   if (isSample) { rows = []; isSample = false; }
   let add = 0, upd = 0;
+  // 分趟的單：之前整理成一筆（標籤沒有 ①板車 那種）的舊資料拿掉，換成每趟一筆
+  for (const n of ok) {
+    if (!n.no || !/[①-⑳][\u4e00-\u9fff]車$/.test(n.tag)) continue;
+    const baseTag = n.tag.replace(/\s*[①-⑳][\u4e00-\u9fff]車$/, '');
+    rows.filter(r => r.no === n.no && r.tag === baseTag).forEach(r => { rows = rows.filter(x => x !== r); delRow(r.id, r); });
+  }
   for (const n of ok) {
     const old = n.no && rows.find(r => r.no === n.no && r.tag === n.tag);
     if (old) { Object.assign(old, { ...n, id: old.id, done: old.done }); putRow(old); upd++; } else { rows.push(n); putRow(n); add++; }
@@ -377,7 +391,7 @@ $('rows').addEventListener('click', async e => {
     return;
   }
   const id = e.target.dataset.del; if (!id) return;
-  rows = rows.filter(x => x.id !== id); save(); render(); delRow(id); toast('已刪除');
+  const r0 = rows.find(x => x.id === id); rows = rows.filter(x => x.id !== id); save(); render(); delRow(id, r0); toast('已刪除');
 });
 $('rows').addEventListener('focusout', e => {
   const el = e.target, id = el.dataset && el.dataset.id; if (!id) return;
@@ -392,7 +406,7 @@ $('copy').onclick = async () => {
   const tsv = [head].concat(rows.map(r => [r.date, r.cust, r.no, r.tag, r.fee, r.unit, r.note, r.done ? '✓' : ''])).map(a => a.map(clean).join('\t')).join('\n');
   toast(await copyText(tsv) ? '已複製，到 Excel 按 Ctrl+V 貼上' : '這裡不能複製，請改用滑鼠選取表格');
 };
-$('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows.filter(r => r.done).forEach(r => delRow(r.id)); rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
+$('clearDone').onclick = () => { const n = rows.filter(r => r.done).length; if (!n) { toast('沒有已打單的'); return; } rows.filter(r => r.done).forEach(r => delRow(r.id, r)); rows = rows.filter(r => !r.done); save(); render(); toast(`刪掉 ${n} 筆已打單`); };
 let armed = 0;
 $('clearAll').onclick = e => {
   if (Date.now() - armed > 3000) { armed = Date.now(); e.target.textContent = '再按一次確定清空'; setTimeout(() => { e.target.textContent = '全部清空'; }, 3000); return; }
