@@ -1205,10 +1205,11 @@ function renderPick() {
           // 同一家、同一個品項：各倉已備加起來，跟受訂未出要的一樣標「備好」，備太多標「有異」，還沒備夠空白
           const nc = c => String(c || '').normalize('NFKC').replace(/\s+/g, '');
           const prepSum = new Map();
-          ordered.forEach(([cust, list]) => list.forEach(p => { const k = nc(cust) + '|' + p.code; prepSum.set(k, (prepSum.get(k) || 0) + (preparedOf(p) || 0)); }));
-          const ordQty = (cust, code) => ordersOf(code).filter(o => nc(o.cust) === nc(cust)).reduce((a, o) => a + o.qty, 0);
+          // 分套打包的 (1)(2)(3) 算同一家：已備加起來，跟受訂（同一種：出租或買賣）比
+          ordered.forEach(([cust, list]) => list.forEach(p => { const k = base(cust) + '|' + p.code; prepSum.set(k, (prepSum.get(k) || 0) + (preparedOf(p) || 0)); }));
+          const ordQty = (cust, code) => ordersOf(code).filter(o => sameCust(o.cust, cust) && (sheetName === '出租' || sheetName === '買賣' ? kind(o) === sheetName : true)).reduce((a, o) => a + o.qty, 0);
           const ready = (cust, p) => {
-            const want = ordQty(cust, p.code), got = prepSum.get(nc(cust) + '|' + p.code) || 0;
+            const want = ordQty(cust, p.code), got = prepSum.get(base(cust) + '|' + p.code) || 0;
             return !want ? '' : got === want ? '備好' : got > want ? '有異' : '';
           };
           const head = ws.getRow(1); head.values = ['客戶', '品名', '倉別', '已備數量', '對受訂'];
