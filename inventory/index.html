@@ -1178,16 +1178,20 @@ function renderPick() {
         await loadScript('https://cdn.jsdelivr.net/npm/exceljs@4.4.0/dist/exceljs.min.js');
         const now = new Date(), pad = n => String(n).padStart(2, '0');
         const wb = new ExcelJS.Workbook();
-        // 出租、買賣分成兩張工作表：看受訂未出裡這家是租賃還是買賣；受訂沒有的，名稱有「租」算出租，其他放「其他」
+        // 出租、買賣分成兩張工作表。客戶名稱不用跟受訂一模一樣：去掉空白和後面的 (1)(2)(租) 再比，開頭一樣也算同一家
         const ncu = c => String(c || '').normalize('NFKC').replace(/\s+/g, '');
+        const base = c => { let x = ncu(c), y; while ((y = x.replace(/[(（][^()（）]*[)）]$/, '')) !== x && y) x = y; return x; };
+        const sameCust = (a, b) => { const x = base(a), y = base(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x)))); };
         const ordRep = unpackOrders(orderRows);
-        const custType = cust => {
-          const os = ordRep ? ordRep.orders.filter(o => ncu(o.cust) === ncu(cust)) : [];
-          const rent = os.filter(o => /租/.test(o.type)).length, sale = os.filter(o => /買賣/.test(o.type)).length;
-          if (rent || sale) return rent >= sale ? '出租' : '買賣';
-          return /租/.test(cust) ? '出租' : '其他';
+        const vote = os => { const rent = os.filter(o => /租/.test(o.type)).length, sale = os.filter(o => /買賣/.test(o.type)).length; return rent || sale ? (rent >= sale ? '出租' : '買賣') : ''; };
+        // 先看這家「這個品項」在受訂裡是租還是賣；沒有再看這家整體；都找不到，名稱有「租」算出租，其他放「其他」
+        const lineType = (cust, p) => {
+          if (/租/.test(cust)) return '出租';
+          const t1 = vote(ordersOf(p.code).filter(o => sameCust(o.cust, cust))); if (t1) return t1;
+          const t2 = vote(ordRep ? ordRep.orders.filter(o => sameCust(o.cust, cust)) : []); if (t2) return t2;
+          return '其他';
         };
-        const sections = ['出租', '買賣', '其他'].map(t => [t, ordered.filter(([cust]) => custType(cust) === t)]).filter(([, g]) => g.length);
+        const sections = ['出租', '買賣', '其他'].map(t => [t, ordered.map(([cust, list]) => [cust, list.filter(p => lineType(cust, p) === t)]).filter(([, l]) => l.length)]).filter(([, g]) => g.length);
         if (sections.length === 1 && sections[0][0] === '其他') sections[0][0] = '備料清單';
         const font = { name: 'Microsoft JhengHei', size: 12 }, thin = { style: 'thin', color: { argb: 'FF9AA5AE' } };
         const box = { top: thin, left: thin, bottom: thin, right: thin }, thick = { style: 'medium', color: { argb: 'FF000000' } };
