@@ -160,7 +160,7 @@ function parseOne(text) {
   if (m) {
     r.no = m[1];
     if (m[2]) { const d = m[2].replace(/[^\d①-⑳]/g, ''); r.tag = CIRC.includes(d) ? '第' + (CIRC.indexOf(d) + 1) + '批' : '第' + d + '批'; }
-    r.cust = t.slice(0, m.index).replace(/[：:，,\s]+$/, '').trim();
+    r.cust = t.slice(0, m.index).replace(/[：:，,\s]+$/, '').replace(/^[.、．,，:：\s]+/, '').trim();
     rest = t.slice(m.index + m[0].length);
   }
   const drvM = rest.match(/司機(?:資料)?\s*[：:]?\s*(.*)$/);
@@ -191,6 +191,29 @@ function parseOne(text) {
   r.note = other.concat(pOther).join('，');
   return r;
 }
+// 一張單分好幾趟：「出貨車趟如下：①板車1/5疊，1/6到。②貨車1/6疊，當天到。」→ 每一趟一筆，運費照車種（板車用 /板、貨車用 /貨）
+function splitTrips(text) {
+  const marks = [...text.matchAll(/[①-⑳]/g)];
+  const trips = [];
+  marks.forEach((m, i) => {
+    const seg = text.slice(m.index + 1, i + 1 < marks.length ? marks[i + 1].index : text.length);
+    if (/\d{1,2}\s*[\/／月]\s*\d{1,2}\s*日?\s*(?:疊車|疊|裝車|出車)/.test(seg) && !/運費/.test(seg)) trips.push({ mark: m[0], at: m.index, seg });
+  });
+  if (!trips.length) return [parseOne(text)];
+  const base = parseOne(text.slice(0, trips[0].at));
+  const fees = [...text.slice(0, trips[0].at).matchAll(/([\d,]{3,})\s*[\/／]\s*(板|貨|吊|車)/g)].map(x => ({ fee: x[1].replace(/,/g, ''), unit: x[2] }));
+  const isFee = s => /^[\d,]+\s*[\/／]\s*(板|貨)$/.test(s.trim());
+  return trips.map(t => {
+    const one = parseOne('運費：0，' + t.seg);
+    const car = (t.seg.match(/(板車|貨車|吊車|拖車|[\u4e00-\u9fff]車)/) || [])[1] || '';
+    const f = fees.find(x => car && car[0] === x.unit) || null;
+    return { ...base, id: Math.random().toString(36).slice(2, 9),
+      tag: [base.tag, t.mark + car].filter(Boolean).join(' '),
+      fee: f ? f.fee : base.fee, unit: f ? f.unit : base.unit,
+      date: one.date, arr: one.arr,
+      note: base.note.split('，').filter(x => x && !isFee(x) && !/如下/.test(x)).join('，') };
+  });
+}
 // 整段貼上：以「1.」「2、」這種開頭分則；沒有編號就一行一則
 function parseAll(text) {
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
@@ -203,7 +226,7 @@ function parseAll(text) {
   }
   const ok = [], skip = [];
   for (const it of items) {
-    if (/\d{10}/.test(it) || /運費/.test(it)) ok.push(parseOne(it)); else skip.push(it);
+    if (/\d{10}/.test(it) || /運費/.test(it)) ok.push(...splitTrips(it)); else skip.push(it);
   }
   return { ok, skip };
 }
