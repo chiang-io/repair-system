@@ -1183,7 +1183,9 @@ function renderPick() {
         const base = c => { let x = ncu(c), y; while ((y = x.replace(/[(（][^()（）]*[)）]$/, '')) !== x && y) x = y; return x; };
         const sameCust = (a, b) => { const x = base(a), y = base(b); return !!x && !!y && (x === y || (Math.min(x.length, y.length) >= 2 && (x.startsWith(y) || y.startsWith(x)))); };
         const ordRep = unpackOrders(orderRows);
-        const vote = os => { const rent = os.filter(o => /租/.test(o.type)).length, sale = os.filter(o => /買賣/.test(o.type)).length; return rent || sale ? (rent >= sale ? '出租' : '買賣') : ''; };
+        // 備註沒寫租賃／買賣的訂單（約三成）：受訂裡租賃的客戶名稱都有「(租)」，沒有的就是買賣
+        const kind = o => /租/.test(o.type) ? '出租' : /買賣/.test(o.type) ? '買賣' : /租/.test(o.cust) ? '出租' : '買賣';
+        const vote = os => { if (!os.length) return ''; const rent = os.filter(o => kind(o) === '出租').length; return rent * 2 >= os.length ? '出租' : '買賣'; };
         // 先看這家「這個品項」在受訂裡是租還是賣；沒有再看這家整體；都找不到，名稱有「租」算出租，其他放「其他」
         const lineType = (cust, p) => {
           if (/租/.test(cust)) return '出租';
