@@ -191,38 +191,10 @@ function parseOne(text) {
   r.note = other.concat(pOther).join('，');
   return r;
 }
-// 一張單分好幾趟：「出貨車趟如下：①板車1/5疊，1/6到。②貨車1/6疊，當天到。」→ 每一趟一筆，運費照車種（板車用 /板、貨車用 /貨）
-function splitTrips(text) {
-  const marks = [...text.matchAll(/[①-⑳]/g)];
-  const trips = [];
-  marks.forEach((m, i) => {
-    const seg = text.slice(m.index + 1, i + 1 < marks.length ? marks[i + 1].index : text.length);
-    if (/\d{1,2}\s*[\/／月]\s*\d{1,2}\s*日?\s*(?:疊車|疊|裝車|出車)/.test(seg) && !/運費/.test(seg)) trips.push({ mark: m[0], at: m.index, seg });
-  });
-  if (!trips.length) return [parseOne(text)];
-  const base = parseOne(text.slice(0, trips[0].at));
-  const fees = [...text.slice(0, trips[0].at).matchAll(/([\d,]{3,})\s*[\/／]\s*(板|貨|吊|車)/g)].map(x => ({ fee: x[1].replace(/,/g, ''), unit: x[2] }));
-  const isFee = s => /^[\d,]+\s*[\/／]\s*(板|貨)$/.test(s.trim());
-  const CN = { 一: 1, 二: 2, 兩: 2, 三: 3, 四: 4, 五: 5, 六: 6, 七: 7, 八: 8, 九: 9, 十: 10 };
-  const cnt = (seg, u) => { const x = seg.match(new RegExp('([一二兩三四五六七八九十\\d]+)\\s*' + u + '(?!車)')); return x ? (CN[x[1]] || +x[1] || 0) : 0; };
-  return trips.map(t => {
-    const one = parseOne('運費：0，' + t.seg);
-    const cars = [...new Set((t.seg.match(/(板車|貨車|吊車|拖車)/g) || []))];
-    const car = cars.length === 1 ? cars[0] : '';
-    // 這趟載什麼：寫了車種就照車種；沒寫就看「兩板一貨」，有板用 /板 的價錢，只有貨用 /貨
-    const nb = cnt(t.seg, '板'), nh = cnt(t.seg, '貨');
-    const want = car ? car[0] : nb ? '板' : nh ? '貨' : '';
-    const f = fees.find(x => x.unit === want) || null;
-    const extra = !car && nb && nh ? fees.find(x => x.unit === '貨') : null;
-    return { ...base, id: Math.random().toString(36).slice(2, 9),
-      tag: [base.tag, t.mark + car].filter(Boolean).join(' '),
-      fee: f ? f.fee : base.fee, unit: f ? f.unit : base.unit,
-      date: one.date, arr: one.arr,
-      note: [one.note, one.cust, extra ? `貨 ${Number(extra.fee).toLocaleString()}/貨` : ''].filter(Boolean).join('，') };
-  });
-}
 // 整段貼上：以「1.」「2、」這種開頭分則；沒有編號就一行一則
 function parseAll(text) {
+  // 「…貨1.軒碧」這種：編號黏在上一段後面，先拆成新的一行
+  text = String(text).replace(/([^\d\s.,，\/])(\d{1,2}[.、．])(?=[\u4e00-\u9fff])/g, '$1\n$2');
   const lines = text.split(/\r?\n/).map(l => l.trim()).filter(Boolean)
     .filter(l => !/(上午|下午|AM|PM)\s*\d{1,2}:\d{2}\s*$/i.test(l) && !/^\d{1,2}:\d{2}$/.test(l));   // LINE 的名字＋時間那行不要
   const numbered = lines.some(l => /^\d{1,3}\s*[.、．)）]/.test(l));
@@ -233,7 +205,7 @@ function parseAll(text) {
   }
   const ok = [], skip = [];
   for (const it of items) {
-    if (/\d{10}/.test(it) || /運費/.test(it)) ok.push(...splitTrips(it)); else skip.push(it);
+    if (/\d{10}/.test(it) || /運費/.test(it)) ok.push(parseOne(it)); else skip.push(it);
   }
   return { ok, skip };
 }
@@ -365,7 +337,6 @@ $('go').onclick = () => {
   if (!ok.length) { toast('沒找到單號或運費，請確認貼的內容'); return; }
   if (isSample) { rows = []; isSample = false; }
   let add = 0, upd = 0;
-  // 分趟的單：之前整理成一筆（標籤沒有 ①板車 那種）的舊資料拿掉，換成每趟一筆
   for (const n of ok) {
     const tm = n.no && n.tag.match(/^(.*?)\s*([①-⑳])[\u4e00-\u9fff]{0,2}$/); if (!tm) continue;
     const baseTag = tm[1], trip = (baseTag ? baseTag + ' ' : '') + tm[2];
